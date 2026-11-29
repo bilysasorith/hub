@@ -1,102 +1,7 @@
 {
-  "generatedAt": "2026-11-29T15:08:31.118Z",
-  "count": 89,
+  "generatedAt": "2026-11-29T23:43:29.691Z",
+  "count": 82,
   "events": [
-    {
-      "uid": "c-8e7986cb3121fc81",
-      "start": "2026-11-23T10:05:00.000Z",
-      "end": "2026-11-23T11:50:00.000Z",
-      "title": "Une histoire de la philosophie",
-      "location": "Efrei Bat. H H216",
-      "rooms": [],
-      "teacher": "GIRAT-MAGIN Alexandra",
-      "groups": "I3_SHC-EL11-3",
-      "module": "FH2HP-2627PSA01",
-      "activity": "CTD",
-      "modalite": "Présentiel"
-    },
-    {
-      "uid": "c-989d582ba3c4e587",
-      "start": "2026-11-23T12:40:00.000Z",
-      "end": "2026-11-23T15:40:00.000Z",
-      "title": "CSR-The social and ecological transition stakes",
-      "location": "Salles multiples",
-      "rooms": [
-        "Efrei Bat. H H420",
-        "Efrei Bat. H H421",
-        "Efrei Bat. H H419"
-      ],
-      "teacher": "SEDIRI Zohair, HARAKE Mohamad Fadl, AKAKPO Sarah",
-      "groups": "I3-BIA, I3-DAI, I3-ITF",
-      "module": "FG2CSR-2627PSA01",
-      "activity": "CTD",
-      "modalite": "Présentiel"
-    },
-    {
-      "uid": "c-b9bae306db6ae268",
-      "start": "2026-11-24T12:40:00.000Z",
-      "end": "2026-11-24T14:40:00.000Z",
-      "title": "Data Integration and Analytics",
-      "location": "Distanciel",
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3-BIA",
-      "module": "ST2AAN-2627PSA01",
-      "activity": "TPA",
-      "modalite": "Distanciel"
-    },
-    {
-      "uid": "c-e12f64803da3f0dc",
-      "start": "2026-11-25T07:00:00.000Z",
-      "end": "2026-11-25T11:00:00.000Z",
-      "title": "Data Integration and Analytics",
-      "location": "Efrei Bat. H H319",
-      "rooms": [],
-      "teacher": "MOKDAD Anais",
-      "groups": "I3-BIA",
-      "module": "ST2AAN-2627PSA01",
-      "activity": "CTP",
-      "modalite": "Présentiel"
-    },
-    {
-      "uid": "c-dbedcf5ded60e75a",
-      "start": "2026-11-26T07:00:00.000Z",
-      "end": "2026-11-26T11:00:00.000Z",
-      "title": "Data Integration and Analytics",
-      "location": "Efrei Bat. H H404",
-      "rooms": [],
-      "teacher": "MOKDAD Anais",
-      "groups": "I3-BIA",
-      "module": "ST2AAN-2627PSA01",
-      "activity": "CTP",
-      "modalite": "Présentiel"
-    },
-    {
-      "uid": "c-c6332ae7b1e4b551",
-      "start": "2026-11-27T09:10:00.000Z",
-      "end": "2026-11-27T11:40:00.000Z",
-      "title": "Engineering Project",
-      "location": "Comodal",
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3_PROMO",
-      "module": "FP2ENG-2627PSA01",
-      "activity": "TPA",
-      "modalite": "Comodal"
-    },
-    {
-      "uid": "c-3eaed794222d2601",
-      "start": "2026-11-27T12:40:00.000Z",
-      "end": "2026-11-27T16:10:00.000Z",
-      "title": "Engineering Project",
-      "location": "Comodal",
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3_PROMO",
-      "module": "FP2ENG-2627PSA01",
-      "activity": "TPA",
-      "modalite": "Comodal"
-    },
     {
       "uid": "c-0df04cd0975d4e72",
       "start": "2026-11-30T10:05:00.000Z",
@@ -362,19 +267,6 @@
       "modalite": "Présentiel"
     },
     {
-      "uid": "c-4ca55a799331c56a",
-      "start": "2026-12-11T08:10:00.000Z",
-      "end": "2026-12-11T11:40:00.000Z",
-      "title": "Forum 1er emploi",
-      "location": "Distanciel",
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3-PRO, I3-ING",
-      "module": "RE-90-2627PSA01",
-      "activity": "IE",
-      "modalite": "Distanciel"
-    },
-    {
       "uid": "c-038e77cf45f5a6f2",
       "start": "2026-12-11T08:10:00.000Z",
       "end": "2026-12-11T09:10:00.000Z",
@@ -386,6 +278,19 @@
       "module": "FP2ENG-2627PSA01",
       "activity": "CM",
       "modalite": "Comodal"
+    },
+    {
+      "uid": "c-4ca55a799331c56a",
+      "start": "2026-12-11T08:10:00.000Z",
+      "end": "2026-12-11T11:40:00.000Z",
+      "title": "Forum 1er emploi",
+      "location": "Distanciel",
+      "rooms": [],
+      "teacher": null,
+      "groups": "I3-PRO, I3-ING",
+      "module": "RE-90-2627PSA01",
+      "activity": "IE",
+      "modalite": "Distanciel"
     },
     {
       "uid": "c-cdc1945684066317",
