@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T14:30:55.348Z",
+  "generatedAt": "2026-12-02T12:53:24.346Z",
   "count": 82,
   "events": [
     {
@@ -202,32 +202,6 @@
       "modalite": "Présentiel"
     },
     {
-      "uid": "c-7fa0e247621b216f",
-      "start": "2026-12-08T07:00:00.000Z",
-      "end": "2026-12-08T11:00:00.000Z",
-      "title": "Machine Learning for Data Analysts",
-      "location": "Efrei Bat. H H218",
-      "rooms": [],
-      "teacher": "MADDOURI Mondher",
-      "groups": "I3-BIA",
-      "module": "ST2AML-2627PSA01",
-      "activity": "CTP",
-      "modalite": "Présentiel"
-    },
-    {
-      "uid": "c-d3a1039d62e45728",
-      "start": "2026-12-08T12:40:00.000Z",
-      "end": "2026-12-08T16:40:00.000Z",
-      "title": "Machine Learning for Data Analysts",
-      "location": "Efrei Bat. H H219",
-      "rooms": [],
-      "teacher": "MADDOURI Mondher",
-      "groups": "I3-BIA",
-      "module": "ST2AML-2627PSA01",
-      "activity": "CTP",
-      "modalite": "Présentiel"
-    },
-    {
       "uid": "c-a033a615cc00f7eb",
       "start": "2026-12-09T07:00:00.000Z",
       "end": "2026-12-09T11:00:00.000Z",
@@ -254,6 +228,19 @@
       "modalite": "Présentiel"
     },
     {
+      "uid": "c-dcf9f73c58dc617a",
+      "start": "2026-12-10T07:00:00.000Z",
+      "end": "2026-12-10T11:00:00.000Z",
+      "title": "Machine Learning for Data Analysts",
+      "location": "Efrei Bat. B B009",
+      "rooms": [],
+      "teacher": "MADDOURI Mondher",
+      "groups": "I3-BIA",
+      "module": "ST2AML-2627PSA01",
+      "activity": "CTP",
+      "modalite": "Présentiel"
+    },
+    {
       "uid": "c-3e94f1501f0f7bce",
       "start": "2026-12-10T12:40:00.000Z",
       "end": "2026-12-10T16:40:00.000Z",
@@ -267,19 +254,6 @@
       "modalite": "Présentiel"
     },
     {
-      "uid": "c-4ca55a799331c56a",
-      "start": "2026-12-11T08:10:00.000Z",
-      "end": "2026-12-11T11:40:00.000Z",
-      "title": "Forum 1er emploi",
-      "location": "Distanciel",
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3-PRO, I3-ING",
-      "module": "RE-90-2627PSA01",
-      "activity": "IE",
-      "modalite": "Distanciel"
-    },
-    {
       "uid": "c-038e77cf45f5a6f2",
       "start": "2026-12-11T08:10:00.000Z",
       "end": "2026-12-11T09:10:00.000Z",
@@ -291,6 +265,19 @@
       "module": "FP2ENG-2627PSA01",
       "activity": "CM",
       "modalite": "Comodal"
+    },
+    {
+      "uid": "c-4ca55a799331c56a",
+      "start": "2026-12-11T08:10:00.000Z",
+      "end": "2026-12-11T11:40:00.000Z",
+      "title": "Forum 1er emploi",
+      "location": "Distanciel",
+      "rooms": [],
+      "teacher": null,
+      "groups": "I3-PRO, I3-ING",
+      "module": "RE-90-2627PSA01",
+      "activity": "IE",
+      "modalite": "Distanciel"
     },
     {
       "uid": "c-cdc1945684066317",
@@ -321,7 +308,7 @@
     {
       "uid": "c-b39acdbc26a0250d",
       "start": "2026-12-11T12:40:00.000Z",
-      "end": "2026-12-11T16:10:00.000Z",
+      "end": "2026-12-11T16:40:00.000Z",
       "title": "Forum 1er emploi",
       "location": "Distanciel",
       "rooms": [],
@@ -342,6 +329,19 @@
       "groups": "I3_SHC-EL11-3",
       "module": "FH2HP-2627PSA01",
       "activity": "CTD",
+      "modalite": "Présentiel"
+    },
+    {
+      "uid": "c-86af532338979917",
+      "start": "2027-01-04T12:40:00.000Z",
+      "end": "2027-01-04T16:40:00.000Z",
+      "title": "Machine Learning for Data Analysts",
+      "location": "Efrei Bat. B B008",
+      "rooms": [],
+      "teacher": "MADDOURI Mondher",
+      "groups": "I3-BIA",
+      "module": "ST2AML-2627PSA01",
+      "activity": "CTP",
       "modalite": "Présentiel"
     },
     {
