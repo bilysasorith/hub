@@ -1,6 +1,19 @@
 {
-  "generatedAt": "2026-12-03T17:02:27.884Z",
+  "generatedAt": "2026-12-04T09:30:47.930Z",
   "items": [
+    {
+      "ts": "2026-12-04T09:30:47.930Z",
+      "type": "modified",
+      "uid": "c-a033a615cc00f7eb",
+      "title": "Big Data Processing",
+      "start": "2026-12-09T07:00:00.000Z",
+      "changes": {
+        "room": {
+          "from": "Efrei Bat. H H114",
+          "to": "Efrei Bat. H H319"
+        }
+      }
+    },
     {
       "ts": "2026-12-03T17:02:27.884Z",
       "type": "removed",
@@ -967,14 +980,6 @@
       "title": "Big Data Processing",
       "start": "2027-03-05T12:40:00.000Z",
       "room": "Efrei Bat. H H422"
-    },
-    {
-      "ts": "2026-11-13T16:59:03.256Z",
-      "type": "removed",
-      "uid": "dfbb5ead-696d-47e2-afdb-b6ec1d06621f",
-      "title": "Une histoire de la philosophie",
-      "start": "2026-11-16T10:05:00.000Z",
-      "room": "Efrei Bat. K K102"
     }
   ]
 }
