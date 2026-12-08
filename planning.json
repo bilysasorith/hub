@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-08T03:59:24.937Z",
-  "count": 72,
+  "generatedAt": "2026-12-08T17:43:35.085Z",
+  "count": 71,
   "events": [
     {
       "uid": "c-5bc7c632456419f9",
@@ -848,19 +848,6 @@
       "teacher": null,
       "groups": "I3_SHC-EL11-3, I3_SHC-EL11-1, I3_SHC-EL11-2",
       "module": "FH2HP-2627PSA01",
-      "activity": "DE",
-      "modalite": "Présentiel"
-    },
-    {
-      "uid": "c-71decfa8fd186eea",
-      "start": "2027-02-24T15:00:00.000Z",
-      "end": "2027-02-24T16:50:00.000Z",
-      "title": "Machine Learning for Data Analysts",
-      "location": null,
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3-BIA",
-      "module": "ST2AML-2627PSA01",
       "activity": "DE",
       "modalite": "Présentiel"
     },

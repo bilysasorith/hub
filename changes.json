@@ -1,6 +1,14 @@
 {
-  "generatedAt": "2026-12-04T20:22:09.762Z",
+  "generatedAt": "2026-12-08T17:43:35.085Z",
   "items": [
+    {
+      "ts": "2026-12-08T17:43:35.085Z",
+      "type": "removed",
+      "uid": "c-71decfa8fd186eea",
+      "title": "Machine Learning for Data Analysts",
+      "start": "2027-02-24T15:00:00.000Z",
+      "room": ""
+    },
     {
       "ts": "2026-12-04T20:22:09.762Z",
       "type": "added",
