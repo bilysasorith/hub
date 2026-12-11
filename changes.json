@@ -1,6 +1,22 @@
 {
-  "generatedAt": "2026-12-08T17:43:35.085Z",
+  "generatedAt": "2026-12-11T05:22:43.629Z",
   "items": [
+    {
+      "ts": "2026-12-11T05:22:43.629Z",
+      "type": "removed",
+      "uid": "c-4ca55a799331c56a",
+      "title": "Forum 1er emploi",
+      "start": "2026-12-11T08:10:00.000Z",
+      "room": "Distanciel"
+    },
+    {
+      "ts": "2026-12-11T05:22:43.629Z",
+      "type": "removed",
+      "uid": "c-b39acdbc26a0250d",
+      "title": "Forum 1er emploi",
+      "start": "2026-12-11T12:40:00.000Z",
+      "room": "Distanciel"
+    },
     {
       "ts": "2026-12-08T17:43:35.085Z",
       "type": "removed",
@@ -209,22 +225,6 @@
           "to": "Efrei Bat. H H319"
         }
       }
-    },
-    {
-      "ts": "2026-11-18T18:00:23.967Z",
-      "type": "removed",
-      "uid": "c-903bde820b68b9d9",
-      "title": "Engineering Project",
-      "start": "2026-11-19T08:10:00.000Z",
-      "room": "Comodal"
-    },
-    {
-      "ts": "2026-11-18T18:00:23.967Z",
-      "type": "removed",
-      "uid": "c-cca07ba10061c677",
-      "title": "Engineering Project",
-      "start": "2026-11-20T08:10:00.000Z",
-      "room": "Comodal"
     }
   ]
 }

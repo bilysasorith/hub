@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T09:13:21.776Z",
+  "generatedAt": "2026-12-11T05:22:43.629Z",
   "count": 71,
   "events": [
     {
@@ -72,6 +72,19 @@
       "modalite": "Présentiel"
     },
     {
+      "uid": "c-3acc738dd286839d",
+      "start": "2026-12-10T08:10:00.000Z",
+      "end": "2026-12-10T11:40:00.000Z",
+      "title": "Forum 1er emploi",
+      "location": "Distanciel",
+      "rooms": [],
+      "teacher": null,
+      "groups": "I3-PRO, I3-ING",
+      "module": "RE-90-2627PSA01",
+      "activity": "IE",
+      "modalite": "Distanciel"
+    },
+    {
       "uid": "c-3e94f1501f0f7bce",
       "start": "2026-12-10T12:40:00.000Z",
       "end": "2026-12-10T16:40:00.000Z",
@@ -85,6 +98,19 @@
       "modalite": "Présentiel"
     },
     {
+      "uid": "c-ec9efae9178e4a29",
+      "start": "2026-12-10T12:50:00.000Z",
+      "end": "2026-12-10T16:50:00.000Z",
+      "title": "Forum 1er emploi",
+      "location": "Distanciel",
+      "rooms": [],
+      "teacher": null,
+      "groups": "I3-ING, I3-PRO",
+      "module": "RE-90-2627PSA01",
+      "activity": "IE",
+      "modalite": "Distanciel"
+    },
+    {
       "uid": "c-038e77cf45f5a6f2",
       "start": "2026-12-11T08:10:00.000Z",
       "end": "2026-12-11T09:10:00.000Z",
@@ -96,19 +122,6 @@
       "module": "FP2ENG-2627PSA01",
       "activity": "CM",
       "modalite": "Comodal"
-    },
-    {
-      "uid": "c-4ca55a799331c56a",
-      "start": "2026-12-11T08:10:00.000Z",
-      "end": "2026-12-11T11:40:00.000Z",
-      "title": "Forum 1er emploi",
-      "location": "Distanciel",
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3-PRO, I3-ING",
-      "module": "RE-90-2627PSA01",
-      "activity": "IE",
-      "modalite": "Distanciel"
     },
     {
       "uid": "c-cdc1945684066317",
@@ -135,19 +148,6 @@
       "module": "FP2ENG-2627PSA01",
       "activity": "TPA",
       "modalite": "Comodal"
-    },
-    {
-      "uid": "c-b39acdbc26a0250d",
-      "start": "2026-12-11T12:40:00.000Z",
-      "end": "2026-12-11T16:40:00.000Z",
-      "title": "Forum 1er emploi",
-      "location": "Distanciel",
-      "rooms": [],
-      "teacher": null,
-      "groups": "I3-ING, I3-PRO",
-      "module": "RE-90-2627PSA01",
-      "activity": "IE",
-      "modalite": "Distanciel"
     },
     {
       "uid": "c-2ec40b7e5846ee27",
