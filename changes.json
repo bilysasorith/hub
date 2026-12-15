@@ -1,6 +1,19 @@
 {
-  "generatedAt": "2026-12-11T05:22:43.629Z",
+  "generatedAt": "2026-12-15T09:33:18.066Z",
   "items": [
+    {
+      "ts": "2026-12-15T09:33:18.066Z",
+      "type": "modified",
+      "uid": "c-ad0bab7e7b82d4d3",
+      "title": "Data Analyst Certification",
+      "start": "2027-01-13T07:00:00.000Z",
+      "changes": {
+        "room": {
+          "from": "Efrei Bat. H H309",
+          "to": ""
+        }
+      }
+    },
     {
       "ts": "2026-12-11T05:22:43.629Z",
       "type": "removed",
@@ -204,27 +217,6 @@
       "title": "Machine Learning for Data Analysts",
       "start": "2026-12-08T07:00:00.000Z",
       "room": "Efrei Bat. H H218"
-    },
-    {
-      "ts": "2026-11-23T23:25:51.362Z",
-      "type": "removed",
-      "uid": "c-dbedcf5ded60e75a",
-      "title": "Data Integration and Analytics",
-      "start": "2026-11-26T07:00:00.000Z",
-      "room": "Efrei Bat. H H404"
-    },
-    {
-      "ts": "2026-11-23T23:25:51.362Z",
-      "type": "modified",
-      "uid": "c-e12f64803da3f0dc",
-      "title": "Data Integration and Analytics",
-      "start": "2026-11-25T07:00:00.000Z",
-      "changes": {
-        "room": {
-          "from": "Efrei Bat. A A303",
-          "to": "Efrei Bat. H H319"
-        }
-      }
     }
   ]
 }

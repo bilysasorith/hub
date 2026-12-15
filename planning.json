@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T09:25:52.676Z",
+  "generatedAt": "2026-12-15T09:33:18.066Z",
   "count": 60,
   "events": [
     {
@@ -202,7 +202,7 @@
       "start": "2027-01-13T07:00:00.000Z",
       "end": "2027-01-13T11:00:00.000Z",
       "title": "Data Analyst Certification",
-      "location": "Efrei Bat. H H309",
+      "location": null,
       "rooms": [],
       "teacher": "MOKDAD Anais",
       "groups": "I3-BIA",
