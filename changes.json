@@ -1,6 +1,14 @@
 {
-  "generatedAt": "2026-12-15T09:33:18.066Z",
+  "generatedAt": "2026-12-16T16:44:19.971Z",
   "items": [
+    {
+      "ts": "2026-12-16T16:44:19.971Z",
+      "type": "added",
+      "uid": "c-c34714e694501e02",
+      "title": "Machine Learning for Data Analysts",
+      "start": "2027-02-01T16:00:00.000Z",
+      "room": ""
+    },
     {
       "ts": "2026-12-15T09:33:18.066Z",
       "type": "modified",
@@ -201,22 +209,6 @@
           "to": "Efrei Bat. A A207"
         }
       }
-    },
-    {
-      "ts": "2026-11-24T19:57:14.118Z",
-      "type": "added",
-      "uid": "c-dbedcf5ded60e75a",
-      "title": "Data Integration and Analytics",
-      "start": "2026-11-26T07:00:00.000Z",
-      "room": "Efrei Bat. H H404"
-    },
-    {
-      "ts": "2026-11-24T19:57:14.118Z",
-      "type": "added",
-      "uid": "c-7fa0e247621b216f",
-      "title": "Machine Learning for Data Analysts",
-      "start": "2026-12-08T07:00:00.000Z",
-      "room": "Efrei Bat. H H218"
     }
   ]
 }
