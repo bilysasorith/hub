@@ -4111,6 +4111,9 @@ function renderFinance() {
   const lastSync = _fin.accounts.map((a) => a.last_sync_at).filter(Boolean).sort().pop();
   const syncLabel = !lastSync ? "première synchro en cours"
     : `synchro ${dayKey(new Date(lastSync)) === dayKey(now()) ? "" : `${fmtRange.format(new Date(lastSync))} `}${fmtTime.format(new Date(lastSync))}`;
+  // Cartes (sans IBAN) à 0 : leurs dépenses passent par le compte courant, la ligne n'apprend rien.
+  // Un vrai compte à 0 ou une carte en erreur restent affichés.
+  const shown = _fin.accounts.filter((a) => a.iban_last4 || a.balance_cents !== 0 || a.last_error);
   const accountRow = (a) => `<div class="fin-row"><span class="t">${esc(finAccountName(a))}${a.last_error ? `<small class="is-bad">${esc(a.last_error)}</small>` : ""}</span>
     <span class="a">${a.balance_cents == null ? "—" : fmtMoney(a.balance_cents, a.currency || "EUR")}</span></div>`;
 
@@ -4134,7 +4137,7 @@ function renderFinance() {
       ${Object.entries(others).map(([cur, s]) => `<p class="fin-other">En ${esc(cur)} : ${[s.in && "+" + fmtMoney(s.in, cur), s.out && "−" + fmtMoney(s.out, cur)].filter(Boolean).join(" · ")}</p>`).join("")}
     </section>
     <p class="section-label">Comptes · ${syncLabel}</p>
-    <section class="card fin-list">${_fin.accounts.map(accountRow).join("")}</section>
+    <section class="card fin-list">${(shown.length ? shown : _fin.accounts).map(accountRow).join("")}</section>
     <div class="fin-actions">
       <button class="btn is-ghost" type="button" id="fin-add">${ico("i-plus", "")}Connecter une banque</button>
       <button class="btn is-ghost" type="button" id="fin-sync"${_finBusy ? " disabled" : ""}>${ico("i-repeat", "")}${_finBusy ? "Synchro…" : "Synchroniser"}</button></div>
