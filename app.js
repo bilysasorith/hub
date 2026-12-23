@@ -5,7 +5,7 @@ import { cheatStats } from "./lib/cheat-stats.js";
 import { moveRange, resizeEnd } from "./lib/drag-math.js";
 import { validateRequest, conflictsWith, loadGuest, rememberRequest } from "./lib/booking.js";
 import { SUIVI_RAW, CHECK_FROM, ALERT_AT, parseSuivi, minutesByDay, monthTotal, pendingDays, hm as hmFl, parseDuration } from "./lib/freelance.js";
-import { classify, dropCardCopies, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals, debtKey, isDebtPayment, debtStatus } from "./lib/finance.js";
+import { classify, ownNames, dropCardCopies, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals, debtKey, isDebtPayment, debtStatus } from "./lib/finance.js";
 import { spendByCategory } from "./lib/categories.js";
 
 const SUPABASE_VERSION = "2.47.10";
@@ -3965,7 +3965,7 @@ async function catchUpCourse(title) {
 // ---------- Finances ----------
 // Données bancaires : gardées en mémoire seulement (ni localStorage, ni service worker), et
 // effacées à la déconnexion. Chaque période affichée (mois ou semaine) est chargée à la demande.
-const blankFinance = () => ({ uid: null, accounts: [], connections: [], marks: [], savings: [], debts: [], rules: [], recent: [], rev: 0, ranges: new Map() });
+const blankFinance = () => ({ uid: null, accounts: [], connections: [], marks: [], savings: [], debts: [], rules: [], recent: [], own: new Set(), rev: 0, ranges: new Map() });
 let _fin = blankFinance();
 let _finMonth = 0;       // 0 = mois en cours, -1 = mois précédent…
 let _finBusy = false;    // synchro manuelle en cours
@@ -4004,16 +4004,17 @@ async function loadFinance(fin, r, from, to) {
       const since = [...savings.map((x) => x.balance_on), ...debts.map((x) => x.left_on)].sort()[0];
       return [savings, debts, since ? await readTxs((q) => q.gt("day", since).eq("currency", "EUR")) : []];
     };
-    const [accounts, connections, marks, rules, [savings, debts, recent], txs] = await Promise.all([
+    const [accounts, connections, marks, rules, [savings, debts, recent], transfers, txs] = await Promise.all([
       get(store.sb.from("bank_accounts").select("id,session_id,bank,name,iban_last4,currency,balance_cents,last_sync_at,last_error").order("bank").order("name")),
       get(store.sb.from("bank_connections").select("session_id,valid_until")),
       get(store.sb.from("bank_tx_marks").select("account_id,tx_key,counted,savings_id")),
       get(store.sb.from("bank_rules").select("label_key,outgoing,savings_id")),
       readSavings(),
+      readTxs((q) => q.ilike("label", "VIR%")), // pour retrouver le nom du titulaire
       readTxs((q) => q.gte("day", addDays(from, -FIN_PAD)).lte("day", addDays(to, FIN_PAD))),
     ]);
     if (fin !== _fin) return; // déconnexion ou autre compte entre-temps : on jette
-    Object.assign(fin, { accounts, connections, recent });
+    Object.assign(fin, { accounts, connections, recent, own: ownNames(transfers) });
     if (fin.rev === rev) Object.assign(fin, { marks, rules, savings, debts }); // un choix fait entre-temps l'emporte sur la lecture
     Object.assign(r, { state: "ok", txs });
   } catch (e) {
@@ -4095,7 +4096,7 @@ function openCategory(c, monthName) {
 // Graphique « argent possédé en fin de mois ». Toucher une barre ouvre le mois.
 function finChart(r, total, month, today) {
   if (r?.state !== "ok") return `<p class="fin-cap">${r?.state === "error" ? "Historique indisponible." : "Calcul de l'historique…"}</p>`;
-  const pts = monthlyTotals(total, _fin.accounts, classify(r.txs, _fin.marks, _fin.rules, _fin.savings), today);
+  const pts = monthlyTotals(total, _fin.accounts, classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own), today);
   if (pts.length < 2) return `<p class="fin-cap">Le graphique par mois apparaîtra dès qu'il y aura assez d'historique.</p>`;
   const hi = Math.max(0, ...pts.map((p) => p.cents)), lo = Math.min(0, ...pts.map((p) => p.cents)), span = hi - lo || 1;
   const pct = (n) => (n / span * 100).toFixed(2) + "%";
@@ -4142,7 +4143,7 @@ function renderFinance() {
   }
 
   const month = from.slice(0, 7);
-  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings);
+  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own);
   const list = all.filter((t) => t.day.startsWith(month));
   const { EUR, ...others } = monthSummary(all, month);
   const sum = EUR || { in: 0, out: 0, net: 0 };
@@ -4173,7 +4174,7 @@ function renderFinance() {
 
   const byDay = new Map();
   list.forEach((t) => { if (!byDay.has(t.day)) byDay.set(t.day, []); byDay.get(t.day).push(t); });
-  const recent = classify(_fin.recent, _fin.marks, _fin.rules, _fin.savings);
+  const recent = classify(_fin.recent, _fin.marks, _fin.rules, _fin.savings, _fin.own);
   const saved = _fin.savings.map((s) => ({ s, cents: savingsBalance(s, recent) }));
   // Total du moment (pas du mois affiché) : comptes en euros + épargne.
   const inAccounts = _fin.accounts.filter((a) => (a.currency || "EUR") === "EUR").reduce((n, a) => n + (a.balance_cents ?? 0), 0);
@@ -4297,7 +4298,7 @@ function openOperation(range, t) {
   ov.querySelector("#op-sav-new")?.addEventListener("click", () => openSavings(null, 0, (id) => linkSavings(t, id)));
   ov.querySelector("#op-debt")?.addEventListener("click", () => openDebt(null, { key: debtKey(t.label) }));
   ov.querySelector("#op-toggle").addEventListener("click", () => {
-    const counted = toggleMark(range.txs, _fin.marks, t, _fin.rules, _fin.savings);
+    const counted = toggleMark(range.txs, _fin.marks, t, _fin.rules, _fin.savings, _fin.own);
     closeSheet("silent"); sfx("toggle");
     if (counted !== null) saveMark({ account_id: t.account_id, tx_key: t.tx_key, counted, savings_id: null });
     else finWrite({ marks: _fin.marks.filter((m) => !sameOp(t)(m)) },
@@ -4467,7 +4468,7 @@ function weekSpend(days) {
   if (!_store?.session || days[0].key > dayKey(now())) return null;
   const r = finRange(days[0].key, days[6].key);
   if (r?.state !== "ok" || !_fin.accounts.length) return null;
-  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings);
+  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own);
   return { total: spentBetween(all, days[0].key, days[6].key), byDay: spentByDay(all) };
 }
 const weekSpent = (days, spend) => spend
