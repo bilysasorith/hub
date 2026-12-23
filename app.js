@@ -5,6 +5,7 @@ import { cheatStats } from "./lib/cheat-stats.js";
 import { moveRange, resizeEnd } from "./lib/drag-math.js";
 import { validateRequest, conflictsWith, loadGuest, rememberRequest } from "./lib/booking.js";
 import { SUIVI_RAW, CHECK_FROM, ALERT_AT, parseSuivi, minutesByDay, monthTotal, pendingDays, hm as hmFl, parseDuration } from "./lib/freelance.js";
+import { classify, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark } from "./lib/finance.js";
 
 const SUPABASE_VERSION = "2.47.10";
 const cfg = window.HUB_CONFIG || {};
@@ -1568,14 +1569,15 @@ function renderWeek() {
 
   // Invité : pas d'alerte de conflit (un « Occupé » sur un cours ne le regarde pas).
   if (guest) for (const e of perDay.flat()) e.conflict = false;
-  const bar = `<div class="wk-bar">${weekNav(days)}${weekStats(perDay)}<div class="wk-spacer"></div>${weekLegend(perDay.map((l, i) => [...l, ...bgDay[i]]), days)}</div>`;
+  const spend = weekSpend(days);
+  const bar = `<div class="wk-bar">${weekNav(days)}${weekStats(perDay)}${weekSpent(days, spend)}<div class="wk-spacer"></div>${weekLegend(perDay.map((l, i) => [...l, ...bgDay[i]]), days)}</div>`;
   const conflicts = guest ? [] : weekConflicts(perDay);
   const alert = conflicts.length
     ? `<button class="wk-alert" id="wk-alert" data-i="${conflicts[0].i}">${ico("i-alert", "si")}
         <span><b>${conflicts.length} conflit${conflicts.length > 1 ? "s" : ""} à vérifier</b> cette semaine — deux créneaux se chevauchent.</span>
         <span class="wk-alert-go">Voir&nbsp;›</span></button>`
     : "";
-  viewEl.innerHTML = `<div class="wk">${bar}${guest ? guestBanner() : ""}${alert}${weekTools(days)}${weekPills(days, sel, perDay.map((l, i) => [...l, ...bgDay[i]]))}${weekGrid(days, perDay, sel, bgDay)}</div>`;
+  viewEl.innerHTML = `<div class="wk">${bar}${guest ? guestBanner() : ""}${alert}${weekTools(days)}${weekPills(days, sel, perDay.map((l, i) => [...l, ...bgDay[i]]))}${weekGrid(days, perDay, sel, bgDay, spend)}</div>`;
 
   wireWeekNav();
   viewEl.querySelector("#toggle-hidden")?.addEventListener("click", () => { showHidden = !showHidden; renderWeek(); });
@@ -2203,7 +2205,7 @@ function wirePills() {
 const SRC_ICON = { course: "i-cap", perso: "i-user", fl: "i-brief", ef: "i-brief", gc: "i-user", busy: "i-clock", request: "i-user", booking: "i-user" };
 
 // Grille horaire 7 jours (desktop) / 1 jour qui défile (mobile), câblée aux vraies sources.
-function weekGrid(days, perDay, sel, bgDay = days.map(() => [])) {
+function weekGrid(days, perDay, sel, bgDay = days.map(() => []), spend = null) {
   const todayK = dayKey(new Date());
   const mobile = !desktop();
 
@@ -2227,7 +2229,7 @@ function weekGrid(days, perDay, sel, bgDay = days.map(() => [])) {
     const t = d.key === todayK, we = dow(d.key) === 0 || dow(d.key) === 6;
     const hide = mobile && i !== sel ? " is-hiddenM" : "";
     return `<div class="cal-colh${t ? " is-today" : ""}${we ? " we" : ""}${hide}">
-      <div class="cd">${wd(d.date)}</div><div class="cn num">${fmtDayNum.format(d.date)}</div>${modeBadge(d.key, { compact: true })}${trainChip(trainingForDay(d.key))}${fl ? flChip(d.key, fl, pendingSet) : ""}</div>`;
+      <div class="cd">${wd(d.date)}</div><div class="cn num">${fmtDayNum.format(d.date)}</div>${modeBadge(d.key, { compact: true })}${trainChip(trainingForDay(d.key))}${fl ? flChip(d.key, fl, pendingSet) : ""}${spendChip(d.key, spend)}</div>`;
   }).join("");
 
   const slots = Array.from({ length: rows }, () => `<div class="cal-slot"></div>`).join("");
@@ -2458,6 +2460,7 @@ function savePersonal() {
   } catch {}
 }
 function forgetPersonal() {
+  _fin = blankFinance();
   Object.assign(_store, blankPersonal());
   try { for (const k of [SIGNED_KEY, PERSO_KEY, "hub.todos"]) localStorage.removeItem(k); } catch {}
 }
@@ -3872,12 +3875,280 @@ async function catchUpCourse(title) {
   } else savePersonal();
 }
 
+// ---------- Finances ----------
+// Données bancaires : gardées en mémoire seulement (ni localStorage, ni service worker), et
+// effacées à la déconnexion. Chaque période affichée (mois ou semaine) est chargée à la demande.
+const blankFinance = () => ({ uid: null, accounts: [], connections: [], marks: [], ranges: new Map() });
+let _fin = blankFinance();
+let _finMonth = 0;       // 0 = mois en cours, -1 = mois précédent…
+let _finBusy = false;    // synchro manuelle en cours
+const FIN_PAD = 3;       // jours lus en plus de chaque côté : un virement interne peut chevaucher
+
+// État d'une période : { state: "loading" | "ok" | "error", txs, stale }. Lance le chargement si besoin.
+function finRange(from, to) {
+  const uid = _store?.session?.user?.id;
+  if (!uid) return null;
+  if (_fin.uid !== uid) _fin = { ...blankFinance(), uid };
+  const key = `${from}|${to}`;
+  let r = _fin.ranges.get(key);
+  if (!r) _fin.ranges.set(key, r = { state: "loading", txs: null, stale: true, busy: false });
+  if (r.stale && !r.busy) { r.busy = true; r.stale = false; loadFinance(_fin, r, from, to); }
+  return r;
+}
+async function loadFinance(fin, r, from, to) {
+  try {
+    const store = await getStore();
+    if (!store?.live || store.session?.user?.id !== fin.uid) throw new Error("hors ligne");
+    const get = async (q) => { const { data, error } = await q; if (error) throw error; return data || []; };
+    const readTxs = async () => {
+      const out = [];
+      for (let i = 0; ; i += 1000) {
+        const page = await get(store.sb.from("bank_transactions").select("account_id,tx_key,day,booked_on,amount_cents,currency,label,pending")
+          .gte("day", addDays(from, -FIN_PAD)).lte("day", addDays(to, FIN_PAD))
+          .order("day", { ascending: false }).order("account_id").order("tx_key").range(i, i + 999));
+        out.push(...page);
+        if (page.length < 1000) return out;
+      }
+    };
+    const [accounts, connections, marks, txs] = await Promise.all([
+      get(store.sb.from("bank_accounts").select("id,session_id,bank,name,iban_last4,currency,balance_cents,last_sync_at,last_error").order("bank").order("name")),
+      get(store.sb.from("bank_connections").select("session_id,valid_until")),
+      get(store.sb.from("bank_tx_marks").select("account_id,tx_key,counted")),
+      readTxs(),
+    ]);
+    if (fin !== _fin) return; // déconnexion ou autre compte entre-temps : on jette
+    Object.assign(fin, { accounts, connections, marks });
+    Object.assign(r, { state: "ok", txs });
+  } catch (e) {
+    if (fin !== _fin) return;
+    console.warn("[Hub] finances", e?.message || e);
+    if (r.state !== "ok") r.state = "error"; // sinon on garde les derniers chiffres affichés
+  } finally { r.busy = false; }
+  if (current === "finance" || current === "week") rerender();
+}
+function staleFinance() {
+  for (const r of _fin.ranges.values()) { r.stale = true; if (r.state === "error") r.state = "loading"; }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) staleFinance(); }); // le re-rendu suit (démarrage)
+window.addEventListener("online", () => { staleFinance(); if (current === "finance") rerender(); });
+
+// Appelle la fonction « bank » et renvoie sa réponse, ou lève une erreur lisible.
+async function bankCall(route, method, body) {
+  const store = await getStore();
+  if (!store?.live) throw new Error(OFFLINE.error.message);
+  const { data, error } = await store.sb.functions.invoke(`bank/${route}`, { method, body });
+  if (!error) return data;
+  let msg = "";
+  try { msg = (await error.context.json()).error; } catch {}
+  throw new Error(msg || "Le serveur ne répond pas. Réessaie dans un instant.");
+}
+
+function finMonthRange() {
+  const [Y, M] = dayKey(now()).split("-").map(Number);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const first = new Date(Date.UTC(Y, M - 1 + _finMonth, 1));
+  return { first, from: iso(first), to: iso(new Date(Date.UTC(Y, M + _finMonth, 0))) };
+}
+const finSigned = (t) => (t.amount_cents > 0 ? "+" : "") + fmtMoney(t.amount_cents, t.currency);
+const finAccountName = (a) => a ? `${a.bank} · ${a.name}${a.iban_last4 ? ` ··${a.iban_last4}` : ""}` : "Compte";
+
+function renderFinance() {
+  titleEl.textContent = "Finances";
+  const { first, from, to } = finMonthRange();
+  const monthName = cap(fmtMonthYear.format(new Date(first.getTime() + 12 * 3600e3)));
+  dateEl.textContent = monthName;
+  const note = (art, h, p, extra = "") => `<div class="note">${illus(art)}<h3>${h}</h3><p>${p}</p>${extra}</div>`;
+  if (!SUPA_READY) { viewEl.innerHTML = setupNote(); return; }
+  if (!_store?.session) {
+    if (_store?.live) { viewEl.innerHTML = signInView(); wireSignIn(_store); return; }
+    viewEl.innerHTML = note("art-offline", "Connexion…", "Finances a besoin du réseau.");
+    getStore().then((st) => { if (st && current === "finance") rerender(); });
+    return;
+  }
+  const r = finRange(from, to);
+  if (r.state === "loading") { viewEl.innerHTML = `<div class="note" role="status"><p>Chargement de tes comptes…</p></div>`; return; }
+  if (r.state === "error") {
+    viewEl.innerHTML = note("art-offline", "Finances indisponibles", "Impossible de lire tes comptes. Vérifie le réseau, puis réessaie.",
+      `<button class="btn" type="button" id="fin-retry">Réessayer</button>`);
+    viewEl.querySelector("#fin-retry").addEventListener("click", () => { staleFinance(); rerender(); });
+    return;
+  }
+  if (!_fin.accounts.length) {
+    viewEl.innerHTML = note("art-empty", "Aucune banque connectée", "Connecte ta banque pour voir ce qui rentre et ce qui sort. Le Hub peut lire tes comptes, jamais faire de virement.",
+      `<button class="btn" type="button" id="fin-add">${ico("i-plus", "")}Connecter une banque</button>`);
+    viewEl.querySelector("#fin-add").addEventListener("click", openBankPicker);
+    return;
+  }
+
+  const month = from.slice(0, 7);
+  const all = classify(r.txs, _fin.marks);
+  const list = all.filter((t) => t.day.startsWith(month));
+  const { EUR, ...others } = monthSummary(all, month);
+  const sum = EUR || { in: 0, out: 0, net: 0 };
+  const max = Math.max(sum.in, sum.out, 1);
+  const line = (cls, k, cents, sign) => `<div class="fin-l ${cls}"><span class="k">${k}</span><span class="v">${sign}${fmtMoney(cents)}</span>
+    ${cls === "is-net" ? "" : `<span class="fin-bar" aria-hidden="true"><i style="width:${(cents / max * 100).toFixed(1)}%"></i></span>`}</div>`;
+  const chev = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M${d < 0 ? "15 6l-6 6 6 6" : "9 6l6 6-6 6"}"/></svg>`;
+
+  // Une alerte par banque : accès expiré d'abord, sinon bientôt expiré.
+  const valid = new Map(_fin.connections.map((c) => [c.session_id, c.valid_until]));
+  const warns = new Map();
+  for (const a of _fin.accounts) {
+    const until = valid.get(a.session_id), w = until ? consentWarning(until, now()) : "expired";
+    if (w && warns.get(a.bank)?.w !== "expired") warns.set(a.bank, { w, until });
+  }
+  const warnHtml = [...warns].map(([bank, { w, until }]) => `<div class="fin-warn" role="status">${ico("i-alert")}
+    <span>${w === "expired" ? `L'accès à <b>${esc(bank)}</b> a expiré : les nouvelles opérations n'arrivent plus.` : `L'accès à <b>${esc(bank)}</b> expire le ${fmtRange.format(new Date(until)).replace(/\.$/, "")}.`}</span>
+    <button class="btn" type="button" data-bank="${esc(bank)}">Reconnecter</button></div>`).join("");
+
+  const lastSync = _fin.accounts.map((a) => a.last_sync_at).filter(Boolean).sort().pop();
+  const syncLabel = !lastSync ? "première synchro en cours"
+    : `synchro ${dayKey(new Date(lastSync)) === dayKey(now()) ? "" : `${fmtRange.format(new Date(lastSync))} `}${fmtTime.format(new Date(lastSync))}`;
+  const accountRow = (a) => `<div class="fin-row"><span class="t">${esc(finAccountName(a))}${a.last_error ? `<small class="is-bad">${esc(a.last_error)}</small>` : ""}</span>
+    <span class="a">${a.balance_cents == null ? "—" : fmtMoney(a.balance_cents, a.currency || "EUR")}</span></div>`;
+
+  const byDay = new Map();
+  list.forEach((t) => { if (!byDay.has(t.day)) byDay.set(t.day, []); byDay.get(t.day).push(t); });
+  const tags = (t) => [t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
+  const opRow = (t) => `<button type="button" class="fin-row${t.counted ? "" : " is-off"}" data-op="${all.indexOf(t)}">
+    <span class="t">${esc(t.label)}${tags(t) ? `<small>${tags(t)}</small>` : ""}</span>
+    <span class="a${t.counted && t.amount_cents > 0 ? " is-in" : ""}">${finSigned(t)}</span></button>`;
+
+  viewEl.innerHTML = `
+    <div class="wk-seg"><button class="wk-seg-ic" data-fin-m="-1" aria-label="Mois précédent">${chev(-1)}</button>
+      <button class="wk-seg-now${_finMonth === 0 ? " is-current" : ""}" data-fin-m="0">${monthName}</button>
+      <button class="wk-seg-ic" data-fin-m="1" aria-label="Mois suivant"${_finMonth >= 0 ? " disabled" : ""}>${chev(1)}</button></div>
+    ${warnHtml}
+    <section class="card fin-sum" aria-label="Bilan du mois">
+      ${line("is-in", "Entrées", sum.in, "+")}${line("is-out", "Sorties", sum.out, "−")}${line("is-net", "Reste", sum.net, sum.net > 0 ? "+" : "")}
+      ${Object.entries(others).map(([cur, s]) => `<p class="fin-other">En ${esc(cur)} : ${[s.in && "+" + fmtMoney(s.in, cur), s.out && "−" + fmtMoney(s.out, cur)].filter(Boolean).join(" · ")}</p>`).join("")}
+    </section>
+    <p class="section-label">Comptes · ${syncLabel}</p>
+    <section class="card fin-list">${_fin.accounts.map(accountRow).join("")}</section>
+    <div class="fin-actions">
+      <button class="btn is-ghost" type="button" id="fin-add">${ico("i-plus", "")}Connecter une banque</button>
+      <button class="btn is-ghost" type="button" id="fin-sync"${_finBusy ? " disabled" : ""}>${ico("i-repeat", "")}${_finBusy ? "Synchro…" : "Synchroniser"}</button></div>
+    ${byDay.size ? [...byDay].map(([day, ops]) => `<p class="section-label fin-day">${fmtDayLabel.format(new Date(day + "T12:00:00Z"))}</p>
+      <section class="card fin-list">${ops.map(opRow).join("")}</section>`).join("")
+      : `<div class="note"><h3>Aucune opération</h3><p>Rien à afficher pour ce mois.</p></div>`}`;
+
+  viewEl.querySelectorAll("[data-fin-m]").forEach((b) => b.addEventListener("click", () => {
+    const d = +b.dataset.finM;
+    _finMonth = d ? Math.min(0, _finMonth + d) : 0;
+    sfx("tick"); rerender();
+  }));
+  viewEl.querySelector("#fin-add").addEventListener("click", openBankPicker);
+  viewEl.querySelector("#fin-sync").addEventListener("click", syncBanks);
+  viewEl.querySelectorAll("[data-bank]").forEach((b) => b.addEventListener("click", () => startBank(b.dataset.bank, b)));
+  viewEl.querySelectorAll("[data-op]").forEach((b) => b.addEventListener("click", () => openOperation(r, all[+b.dataset.op])));
+}
+
+async function syncBanks() {
+  if (_finBusy) return;
+  _finBusy = true; rerender();
+  try {
+    const { errors } = await bankCall("sync", "POST", {});
+    if (errors) oops(errors > 1 ? `${errors} comptes n'ont pas pu être synchronisés.` : "Un compte n'a pas pu être synchronisé.");
+    else { sfx("check"); toast("Comptes à jour."); }
+  } catch (e) { oops(e.message); }
+  _finBusy = false; staleFinance(); rerender();
+}
+
+// Détail d'une opération : c'est là qu'on corrige ce qui compte ou non.
+function openOperation(range, t) {
+  const why = t.internal ? "Reconnu comme un virement entre tes comptes : il n'entre pas dans les totaux."
+    : t.counted ? `Cette opération compte dans tes ${t.amount_cents < 0 ? "sorties" : "entrées"}.` : "Tu as choisi de ne pas compter cette opération.";
+  const ov = openSheet(`<h2 class="sheet-h">${esc(t.label)}</h2>
+    <p class="sheet-sub">${fmtDayLabel.format(new Date(t.day + "T12:00:00Z"))}</p>
+    <p class="fin-big">${finSigned(t)}</p>
+    <p class="sheet-note">${esc(finAccountName(_fin.accounts.find((a) => a.id === t.account_id)))}${t.pending ? " · en attente" : ""}</p>
+    <p class="sheet-note">${why}</p>
+    <div class="sheet-actions"><button class="btn is-ghost" type="button" id="op-close">Fermer</button>
+      <button class="btn" type="button" id="op-toggle">${t.counted ? "Ne pas compter" : "Compter"}</button></div>`);
+  ov.querySelector("#op-close").addEventListener("click", closeSheet);
+  ov.querySelector("#op-toggle").addEventListener("click", async () => {
+    const fin = _fin, before = fin.marks;
+    const same = (m) => m.account_id === t.account_id && m.tx_key === t.tx_key;
+    const counted = toggleMark(range.txs, before, t);
+    const row = { account_id: t.account_id, tx_key: t.tx_key, counted };
+    fin.marks = before.filter((m) => !same(m)).concat(counted === null ? [] : [row]);
+    closeSheet("silent"); sfx("toggle"); rerender();
+    const table = _store.sb.from("bank_tx_marks");
+    const { error } = await (counted === null ? table.delete().eq("account_id", t.account_id).eq("tx_key", t.tx_key)
+      : table.upsert(row, { onConflict: "account_id,tx_key" }));
+    if (error && fin === _fin) { fin.marks = before; rerender(); oops("Choix non enregistré : " + error.message); }
+  });
+}
+
+// ---------- Connexion d'une banque ----------
+async function openBankPicker() {
+  const ov = openSheet(`<h2 class="sheet-h">Connecter une banque</h2>
+    <p class="sheet-note">Tu vas t'identifier sur le site de ta banque. Coche les mêmes comptes que dans Enable Banking.</p>
+    <div class="sheet-form"><input id="bank-q" type="search" placeholder="Chercher ta banque" aria-label="Chercher ta banque" autocomplete="off"></div>
+    <div class="fin-banks" id="bank-list" aria-live="polite"><p class="sheet-note">Chargement des banques…</p></div>
+    <div class="sheet-actions"><button class="btn is-ghost" type="button" id="bank-close">Annuler</button></div>`);
+  ov.querySelector("#bank-close").addEventListener("click", closeSheet);
+  const box = ov.querySelector("#bank-list"), q = ov.querySelector("#bank-q");
+  const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  let banks;
+  try { banks = (await bankCall("list", "GET")).banks; } catch (e) {
+    box.innerHTML = `<p class="sheet-note"></p>`; box.firstChild.textContent = e.message; return;
+  }
+  const draw = () => {
+    const hits = banks.filter((b) => plain(b.name).includes(plain(q.value.trim())));
+    box.innerHTML = hits.map((b) => `<button type="button" data-name="${esc(b.name)}">${esc(b.name)}</button>`).join("") || `<p class="sheet-note">Aucune banque trouvée.</p>`;
+  };
+  q.addEventListener("input", draw);
+  box.addEventListener("click", (e) => { const b = e.target.closest("[data-name]"); if (b) startBank(b.dataset.name, b); });
+  draw();
+}
+let _bankStarting = false;
+async function startBank(name, btn) {
+  if (_bankStarting) return;
+  _bankStarting = true; btn.disabled = true;
+  try {
+    const { url } = await bankCall("start", "POST", { bank: name });
+    if (!/^https:\/\//.test(url)) throw new Error("Lien de connexion invalide.");
+    location.href = url;
+  } catch (e) { btn.disabled = false; oops(e.message); }
+  _bankStarting = false;
+}
+// Sur iPhone, la banque peut revenir dans Safari, où le Hub n'est pas connecté : le message
+// ne dépend donc pas de la session.
+function openBankResult(result) {
+  const [h, p] = {
+    ok: ["Banque connectée", "Tu peux revenir dans le Hub. L'historique arrive dans la minute."],
+    none: ["Aucun compte partagé", "Lie d'abord cette banque dans Enable Banking, puis coche les mêmes comptes."],
+  }[result] || ["Connexion impossible", "La connexion à la banque n'a pas abouti. Réessaie."];
+  const ov = openSheet(`<h2 class="sheet-h">${h}</h2><p class="sheet-note">${p}</p>
+    <div class="sheet-actions"><button class="btn" type="button" id="bank-seen">Voir mes finances</button></div>`);
+  ov.querySelector("#bank-seen").addEventListener("click", () => { closeSheet("silent"); document.querySelector('.tab[data-view="finance"]')?.click(); });
+  if (result === "ok") for (const ms of [6000, 20000, 60000]) setTimeout(() => { staleFinance(); if (current === "finance") rerender(); }, ms);
+}
+
+// ---------- Finances dans la vue Semaine ----------
+// Rien pour un invité, sans banque connectée, avant le chargement ou pour une semaine à venir.
+function weekSpend(days) {
+  if (!_store?.session || days[0].key > dayKey(now())) return null;
+  const r = finRange(days[0].key, days[6].key);
+  if (r?.state !== "ok" || !_fin.accounts.length) return null;
+  const all = classify(r.txs, _fin.marks);
+  return { total: spentBetween(all, days[0].key, days[6].key), byDay: spentByDay(all) };
+}
+const weekSpent = (days, spend) => spend
+  ? `<div class="wk-stat wk-spent">${ico("i-wallet", "si")}<span class="k num">${fmtMoney(spend.total)}</span><span class="l">dépensés</span></div>` : "";
+function spendChip(key, spend) {
+  const cents = spend?.byDay.get(key);
+  return cents ? `<span class="sp-chip" title="Dépensé ce jour">${fmtMoney(cents)}</span>` : "";
+}
+
 // ---------- Navigation ----------
 function rerender() {
   viewEl.dataset.view = current;
   if (current === "today") renderToday();
   else if (current === "week") renderWeek();
   else if (current === "courses") renderCourses();
+  else if (current === "finance") renderFinance();
   else renderTasks();
   updateFab();
   updateBell();
@@ -3886,7 +4157,7 @@ function rerender() {
 
 document.getElementById("notif-bell")?.addEventListener("click", openChangesSheet);
 
-// Raccourcis clavier (ordinateur) : 1/2/3/4 = onglets, ← → = semaine précédente/suivante,
+// Raccourcis clavier (ordinateur) : 1 à 5 = onglets, ← → = semaine précédente/suivante,
 // T = revenir à cette semaine, N = nouvelle tâche. Ignorés pendant la saisie ou sur une fiche ouverte.
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -3913,7 +4184,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-const TAB_ORDER = ["today", "week", "courses", "tasks"];
+const TAB_ORDER = ["today", "week", "courses", "tasks", "finance"];
 const tabsEl = document.querySelector(".tabs");
 viewEl.addEventListener("animationend", (e) => { if (e.target === viewEl) viewEl.classList.remove("view-enter"); });
 document.querySelectorAll(".tab").forEach((btn) => {
@@ -4093,6 +4364,12 @@ rerender();
 if (location.hash === "#freelance") {
   history.replaceState(null, "", location.pathname + location.search);
   getStore().then(() => openFreelanceSheet());
+}
+// Retour de la banque (./#bank=ok|none|ko).
+if (location.hash.startsWith("#bank=")) {
+  const result = location.hash.slice(6);
+  history.replaceState(null, "", location.pathname + location.search);
+  openBankResult(result);
 }
 // Rafraîchit l'état "en cours / prochain" et les changements quand on revient sur l'app
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { Promise.all([loadPlanning(), loadChanges(), loadCourses(), loadFreelance()]).then(rerender); } });

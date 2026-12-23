@@ -34,6 +34,21 @@ MYEFREI_ICS_URL="https://www.myefrei.fr/api/public/student/planning/…" node sc
 ### 3. Hébergement
 Dépôt public → **Settings → Pages → Branch: main / root**. Site : `https://<user>.github.io/hub/`.
 
+### 4. Finances (Enable Banking)
+Entrées et sorties d'argent, lues par la fonction Supabase `bank` (lecture seule). Aucune clé ni
+donnée bancaire dans ce dépôt, qui est public.
+
+1. Sur enablebanking.com, crée une application **Production** avec pour adresse de retour
+   `https://<ref>.supabase.co/functions/v1/bank/callback`, puis lie tes comptes bancaires.
+2. Supabase → **Edge Functions → Secrets** : `EB_PRIVATE_KEY` (contenu du `.pem`), `EB_APP_ID`
+   (nom du `.pem` sans l'extension) et `FREELANCE_EMAIL` (ton e-mail de connexion au Hub).
+3. `npx supabase functions deploy bank`
+4. SQL Editor : lance `supabase/bank.sql`, puis `supabase/tests/bank.sql` (doit afficher `OK`).
+5. Dans le Hub : **Finances → Connecter une banque**, en cochant les mêmes comptes qu'à l'étape 1.
+
+4 synchros par jour au plus : 3 automatiques et 1 avec le bouton. L'accès est à renouveler tous les
+90 à 180 jours selon la banque ; le Hub prévient 15 jours avant.
+
 ## Dév local
 ```bash
 python -m http.server 8080
