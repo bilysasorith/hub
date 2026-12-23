@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toCents, mapTransactions, pickBalance, mapAccounts, periodLimitDays, syncFrom } from "./bank.js";
+import { toCents, mapTransactions, pickBalance, mapAccounts, fallbackFrom, syncFrom } from "./bank.js";
 
 const TODAY = "2026-12-23";
 const tx = (o = {}) => ({
@@ -86,9 +86,13 @@ test("solde : disponible avant comptable, liste vide tolérée", () => {
 test("période de synchro", () => {
   assert.equal(syncFrom(TODAY, null), "2026-09-24");
   assert.equal(syncFrom(TODAY, "2026-12-20"), "2026-12-10");
-  // Compte peu utilisé : jamais plus de 60 jours, la limite la plus stricte connue étant 62.
-  assert.equal(syncFrom(TODAY, "2026-06-01"), "2026-10-24");
-  assert.equal(periodLimitDays("WRONG_TRANSACTIONS_PERIOD: more than 62 days"), 62);
-  assert.equal(periodLimitDays("WRONG_TRANSACTIONS_PERIOD: maximum 62 days allowed"), 62);
-  assert.equal(periodLimitDays("ASPSP_TIMEOUT"), null);
+  // Banque reconnectée après une longue pause : pas de trou dans l'historique, 90 jours au plus.
+  assert.equal(syncFrom(TODAY, "2026-10-04"), "2026-09-24");
+  assert.equal(syncFrom(TODAY, "2026-10-14"), "2026-10-04");
+});
+
+test("période refusée par la banque : date de repli", () => {
+  assert.equal(fallbackFrom(TODAY, "2026-09-24", "more than 62 days"), "2026-10-23");
+  assert.equal(fallbackFrom(TODAY, "2026-09-24", "Wrong transactions period requested"), "2026-10-24"); // sans nombre : 60 jours
+  assert.equal(fallbackFrom(TODAY, "2026-11-01", "Wrong transactions period requested"), "2026-11-23"); // déjà sous 60 : 30 jours
 });

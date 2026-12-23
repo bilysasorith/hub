@@ -38,6 +38,29 @@ begin
   perform public.bank_replace_transactions(acc, '2026-02-01', '[
     {"tx_key":"n2","booked_on":"2026-02-11","day":"2026-02-11","amount_cents":500,"currency":"EUR","label":"Nouvelle","pending":false}]');
   assert (select array_agg(tx_key order by tx_key) from public.bank_transactions where account_id = acc) = array['n2','old'], 'remplacement';
+
+  -- Réponse avec seulement une opération en attente : les comptabilisées restent.
+  perform public.bank_replace_transactions(acc, '2026-02-01', '[
+    {"tx_key":"p1","booked_on":"2026-02-12","day":"2026-02-12","amount_cents":-30000,"currency":"EUR","label":"Livret","pending":true}]');
+  assert (select array_agg(tx_key order by tx_key) from public.bank_transactions where account_id = acc) = array['n2','old','p1'], 'en attente seule';
+
+  -- Le choix fait sur une opération en attente suit l'opération comptabilisée.
+  insert into public.bank_tx_marks (user_id, account_id, tx_key, counted) values (a, acc, 'p1', false);
+  perform public.bank_replace_transactions(acc, '2026-02-01', '[
+    {"tx_key":"n2","booked_on":"2026-02-11","day":"2026-02-11","amount_cents":500,"currency":"EUR","label":"Nouvelle","pending":false},
+    {"tx_key":"b1","booked_on":"2026-02-14","day":"2026-02-12","amount_cents":-30000,"currency":"EUR","label":"VIR LIVRET","pending":false}]');
+  assert (select array_agg(tx_key) from public.bank_tx_marks where account_id = acc) = array['b1'], 'choix transféré';
+
+  -- Deux candidates identiques : on ne devine pas.
+  perform public.bank_replace_transactions(acc, '2026-02-15', '[
+    {"tx_key":"p2","booked_on":"2026-02-16","day":"2026-02-16","amount_cents":-700,"currency":"EUR","label":"Café","pending":true}]');
+  insert into public.bank_tx_marks (user_id, account_id, tx_key, counted) values (a, acc, 'p2', false);
+  perform public.bank_replace_transactions(acc, '2026-02-15', '[
+    {"tx_key":"c1","booked_on":"2026-02-17","day":"2026-02-16","amount_cents":-700,"currency":"EUR","label":"Café 1","pending":false},
+    {"tx_key":"c2","booked_on":"2026-02-17","day":"2026-02-16","amount_cents":-700,"currency":"EUR","label":"Café 2","pending":false}]');
+  assert not exists (select 1 from public.bank_tx_marks where account_id = acc and tx_key in ('c1', 'c2')), 'cas ambigu';
+  delete from public.bank_tx_marks where account_id = acc;
+  delete from public.bank_transactions where account_id = acc and tx_key not in ('old', 'n2');
 end $$;
 
 insert into public.bank_connections (session_id, user_id, bank, valid_until)

@@ -4,8 +4,7 @@
 const DAY = 86400000;
 const minusDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") - n * DAY).toISOString().slice(0, 10);
 
-const HISTORY_DAYS = 90; // première synchro
-const ROUTINE_DAYS = 60; // ensuite, jamais plus loin : certaines banques refusent au-delà de 62 jours
+const HISTORY_DAYS = 90; // première synchro, et au plus loin ensuite
 const OVERLAP_DAYS = 10; // les suivantes repassent sur les derniers jours : la banque y corrige encore
 
 export function toCents(amount) {
@@ -76,15 +75,17 @@ export function mapAccounts(list) {
   });
 }
 
-// Certaines banques refusent plus de N jours d'historique et le disent dans l'erreur.
-export function periodLimitDays(message) {
-  const m = /\b(\d{1,3})\s*(?:calendar\s+)?(?:days?|jours?)\b/i.exec(String(message));
-  return m && Number(m[1]) > 1 ? Number(m[1]) : null;
+// Début de la période à demander : on repasse sur les derniers jours, sans dépasser 90 jours.
+export function syncFrom(today, lastBooked) {
+  const oldest = minusDays(today, HISTORY_DAYS);
+  const from = lastBooked ? minusDays(lastBooked, OVERLAP_DAYS) : oldest;
+  return from < oldest ? oldest : from;
 }
 
-export function syncFrom(today, lastBooked) {
-  if (!lastBooked) return minusDays(today, HISTORY_DAYS);
-  const from = minusDays(lastBooked, OVERLAP_DAYS), floor = minusDays(today, ROUTINE_DAYS);
-  return from < floor ? floor : from;
+// Certaines banques refusent une période trop longue, avec ou sans le nombre de jours permis.
+// Sans nombre : 60 jours (la limite la plus stricte connue est 62), puis 30.
+export function fallbackFrom(today, from, message) {
+  const m = /\b(\d{1,3})\s*(?:calendar\s+)?(?:days?|jours?)\b/i.exec(String(message));
+  const next = minusDays(today, m && Number(m[1]) > 1 ? Number(m[1]) - 1 : 60);
+  return next > from ? next : minusDays(today, 30);
 }
-export const daysAgo = minusDays;

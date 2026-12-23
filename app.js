@@ -2460,6 +2460,7 @@ function savePersonal() {
   } catch {}
 }
 function forgetPersonal() {
+  if (document.getElementById("op-toggle")) dropSheet(); // le détail d'une opération montre un montant
   _fin = blankFinance();
   Object.assign(_store, blankPersonal());
   try { for (const k of [SIGNED_KEY, PERSO_KEY, "hub.todos"]) localStorage.removeItem(k); } catch {}
@@ -3896,6 +3897,7 @@ function finRange(from, to) {
   return r;
 }
 async function loadFinance(fin, r, from, to) {
+  const marksBefore = fin.marks;
   try {
     const store = await getStore();
     if (!store?.live || store.session?.user?.id !== fin.uid) throw new Error("hors ligne");
@@ -3917,7 +3919,8 @@ async function loadFinance(fin, r, from, to) {
       readTxs(),
     ]);
     if (fin !== _fin) return; // déconnexion ou autre compte entre-temps : on jette
-    Object.assign(fin, { accounts, connections, marks });
+    Object.assign(fin, { accounts, connections });
+    if (fin.marks === marksBefore) fin.marks = marks; // un choix fait entre-temps l'emporte sur la lecture
     Object.assign(r, { state: "ok", txs });
   } catch (e) {
     if (fin !== _fin) return;

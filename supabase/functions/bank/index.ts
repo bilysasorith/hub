@@ -9,7 +9,7 @@
 //           FREELANCE_EMAIL (ton e-mail de connexion au Hub).
 // Les journaux ne contiennent jamais de libellé, de montant ni d'IBAN.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { daysAgo, mapAccounts, mapTransactions, periodLimitDays, pickBalance, syncFrom } from "../_shared/bank.js";
+import { fallbackFrom, mapAccounts, mapTransactions, pickBalance, syncFrom } from "../_shared/bank.js";
 
 const EB = "https://api.enablebanking.com";
 const HUB = "https://bilysasorith.github.io/hub/";
@@ -72,14 +72,14 @@ async function eb(jwt: string, path: string, body?: unknown): Promise<Json> {
   throw new BankError(r.status, typeof e.error === "string" ? e.error.slice(0, 60) : "", text.slice(0, 500));
 }
 
-const EXPIRED = "Accès expiré : reconnecte la banque.";
+const EXPIRED = "Accès expiré, reconnecte la banque.";
 function explain(e: unknown) {
   if (e instanceof BankError) {
     if (/EXPIRED_SESSION|CLOSED_SESSION|REVOKED|WRONG_SESSION_STATUS/.test(e.code)) return EXPIRED;
-    if (e.code.includes("RATE_LIMIT") || e.status === 429) return "La banque limite les accès : réessai à la prochaine synchro.";
-    if (e.status === 401) return "Clé Enable Banking refusée : vérifie EB_APP_ID et EB_PRIVATE_KEY.";
+    if (e.code.includes("RATE_LIMIT") || e.status === 429) return "La banque limite les accès, réessai à la prochaine synchro.";
+    if (e.status === 401) return "Clé Enable Banking refusée, vérifie EB_APP_ID et EB_PRIVATE_KEY.";
   }
-  return "La banque n'a pas répondu correctement : réessai à la prochaine synchro.";
+  return "La banque n'a pas répondu correctement, réessai à la prochaine synchro.";
 }
 const logError = (where: string, e: unknown) => console.error(where, e instanceof Error ? e.message : "erreur");
 
@@ -164,9 +164,8 @@ async function syncAccount(jwt: string, acc: Json) {
   try {
     list = await fetchTransactions(jwt, acc.uid, from);
   } catch (e) {
-    const limit = e instanceof BankError && e.code === "WRONG_TRANSACTIONS_PERIOD" ? periodLimitDays(e.detail) : null;
-    if (!limit) throw e;
-    from = daysAgo(today, limit - 1);
+    if (!(e instanceof BankError && e.code === "WRONG_TRANSACTIONS_PERIOD")) throw e;
+    from = fallbackFrom(today, from, e.detail);
     list = await fetchTransactions(jwt, acc.uid, from);
   }
   const rows = await mapTransactions(list, today);

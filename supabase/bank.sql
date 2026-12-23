@@ -119,22 +119,48 @@ begin
 end $$;
 
 -- Remplace les opérations depuis p_from, et toutes celles en attente, en une seule fois.
--- Réponse vide de la banque : on garde ce qu'on a.
+-- Réponse vide de la banque, ou sans opération comptabilisée : on garde les comptabilisées.
+-- Le choix « compter / ne pas compter » fait sur une opération en attente suit celle qui la
+-- remplace (la date et le libellé changent souvent), seulement s'il n'y a qu'une candidate.
 create or replace function public.bank_replace_transactions(p_account uuid, p_from date, p_rows jsonb) returns int
 language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid;
   v_n int;
+  v_booked boolean;
+  v_before jsonb;
 begin
   if coalesce(jsonb_array_length(p_rows), 0) = 0 then return 0; end if;
   select user_id into strict v_user from public.bank_accounts where id = p_account for update;
-  delete from public.bank_transactions where account_id = p_account and (pending or booked_on >= p_from);
+  select coalesce(bool_or(not (r->>'pending')::boolean), false) into v_booked from jsonb_array_elements(p_rows) r;
+  select coalesce(jsonb_agg(to_jsonb(t)), '[]') into v_before from public.bank_transactions t where t.account_id = p_account;
+
+  delete from public.bank_transactions where account_id = p_account and (pending or (v_booked and booked_on >= p_from));
   insert into public.bank_transactions (user_id, account_id, tx_key, booked_on, day, amount_cents, currency, label, pending)
   select v_user, p_account, r.tx_key, r.booked_on, r.day, r.amount_cents, r.currency, r.label, r.pending
   from jsonb_to_recordset(p_rows) as r(tx_key text, booked_on date, day date, amount_cents bigint, currency text, label text, pending boolean)
   on conflict (account_id, tx_key) do update set
     booked_on = excluded.booked_on, day = excluded.day, pending = excluded.pending;
   get diagnostics v_n = row_count;
+
+  with old as (
+    select * from jsonb_to_recordset(v_before) as o(tx_key text, day date, amount_cents bigint, currency text, pending boolean)
+  ), gone as (
+    select o.* from old o where o.pending
+      and not exists (select 1 from public.bank_transactions t where t.account_id = p_account and t.tx_key = o.tx_key)
+  ), fresh as (
+    select t.* from public.bank_transactions t where t.account_id = p_account
+      and not exists (select 1 from old o where o.tx_key = t.tx_key)
+  ), pairs as (
+    select g.tx_key as from_key, f.tx_key as to_key,
+      count(*) over (partition by g.tx_key) as n_to, count(*) over (partition by f.tx_key) as n_from
+    from gone g join fresh f
+      on f.amount_cents = g.amount_cents and f.currency = g.currency and abs(f.day - g.day) <= 10
+  )
+  update public.bank_tx_marks m set tx_key = p.to_key
+  from pairs p
+  where m.account_id = p_account and m.tx_key = p.from_key and p.n_to = 1 and p.n_from = 1
+    and not exists (select 1 from public.bank_tx_marks x where x.account_id = p_account and x.tx_key = p.to_key);
   return v_n;
 end $$;
 
