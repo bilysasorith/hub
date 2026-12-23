@@ -1423,6 +1423,18 @@ button.fin-row:hover .t { color: var(--accent); }
 .fin-banks { display: grid; margin-top: 10px; max-height: 46vh; overflow-y: auto; }
 .fin-banks button { min-height: 46px; padding: 8px 4px; text-align: left; color: var(--fg); border-bottom: 1px solid var(--line); }
 .fin-banks button:hover { color: var(--accent); }
+.fin-hint { padding: 12px 0; color: var(--muted); font-size: 14px; }
+.fin-pick-h { margin-top: 16px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.fin-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.fin-pick button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--fg); font-size: 14px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.fin-pick button:hover { border-color: var(--accent); }
+.fin-pick button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); }
+.fin-pick svg { width: 16px; height: 16px; flex: none; }
+.fin-rule { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-family: var(--f-mono); font-size: 14px; overflow-wrap: anywhere; }
+.fin-rule-row { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.fin-rule-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fin-rule-row button, .fin-del { min-height: 44px; padding: 0 8px; font-size: 14px; font-weight: 600; color: var(--danger); }
+.fin-del { justify-self: start; padding-left: 0; }
 .fin-big { font-family: var(--f-display); font-weight: 700; font-size: 38px; line-height: 1; margin-top: 12px; }
 #view[data-view="finance"] .wk-seg button { height: 44px; }
 #view[data-view="finance"] .wk-seg-ic { min-width: 44px; }

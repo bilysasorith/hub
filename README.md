@@ -44,6 +44,7 @@ donnée bancaire dans ce dépôt, qui est public.
    (nom du `.pem` sans l'extension) et `FREELANCE_EMAIL` (ton e-mail de connexion au Hub).
 3. `npx supabase functions deploy bank`
 4. SQL Editor : lance `supabase/bank.sql`, puis `supabase/tests/bank.sql` (doit afficher `OK`).
+   Pareil pour les livrets : `supabase/savings.sql`, puis `supabase/tests/savings.sql`.
 5. Dans le Hub : **Finances → Connecter une banque**, en cochant les mêmes comptes qu'à l'étape 1.
 
 4 synchros par jour au plus : 3 automatiques et 1 avec le bouton. L'accès est à renouveler tous les
