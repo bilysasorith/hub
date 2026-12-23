@@ -13,6 +13,7 @@ import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { fallbackFrom, mapAccounts, mapTransactions, pickBalance, syncFrom } from "../_shared/bank.js";
 import { isWatched, lowBalance, lowKey, lowText } from "../_shared/low-balance.js";
+import { freelanceTax, isIncome } from "../_shared/freelance-tax.js";
 
 const EB = "https://api.enablebanking.com";
 const HUB = "https://bilysasorith.github.io/hub/";
@@ -180,7 +181,29 @@ async function syncAccount(jwt: string, acc: Json) {
   }).eq("id", acc.id));
 }
 
-// ---------- Notif « solde bas » ----------
+// ---------- Notifs ----------
+// Envoie une notif à tous les appareils, une seule fois par clé.
+async function notify(userId: string, key: string, message: { title: string; body: string; tag: string }) {
+  const mark = { user_id: userId, event_uid: key };
+  if ((must(await db.from("push_sent").select("event_uid").match(mark)) as Json[]).length) return;
+  const subs = must(await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("user_id", userId)) as Json[];
+  webpush.setVapidDetails(HUB, env("VAPID_PUBLIC_KEY"), env("VAPID_PRIVATE_KEY"));
+  const payload = JSON.stringify({ ...message, url: "./#finance" });
+  let sent = 0;
+  for (const s of subs) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 12 * 3600, urgency: "high" });
+      sent++;
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+      else console.error("push", code);
+    }
+  }
+  if (sent) must(await db.from("push_sent").upsert(mark)); // rien d'envoyé : on réessaie à la prochaine synchro
+}
+
+// Solde bas, maintenant ou bientôt.
 async function alertLow(userId: string) {
   const today = parisDay();
   const accounts = (must(await db.from("bank_accounts").select("id,bank,iban_last4,balance_cents,currency,last_error").eq("user_id", userId)) as Json[])
@@ -190,24 +213,19 @@ async function alertLow(userId: string) {
       .gte("day", new Date(Date.now() - 75 * DAY).toISOString().slice(0, 10)).order("day", { ascending: false }).limit(1000)) as Json[];
     const low = lowBalance(a.balance_cents, txs, today);
     if (!low) continue;
-    const mark = { user_id: userId, event_uid: `${lowKey(low)}|${a.id}` };
-    if ((must(await db.from("push_sent").select("event_uid").match(mark)) as Json[]).length) continue;
-    const subs = must(await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("user_id", userId)) as Json[];
-    webpush.setVapidDetails(HUB, env("VAPID_PUBLIC_KEY"), env("VAPID_PRIVATE_KEY"));
-    const payload = JSON.stringify({ ...lowText(low), url: "./#finance", tag: "low-balance" });
-    let sent = 0;
-    for (const s of subs) {
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 12 * 3600, urgency: "high" });
-        sent++;
-      } catch (e) {
-        const code = (e as { statusCode?: number }).statusCode;
-        if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
-        else console.error("push", code);
-      }
-    }
-    if (sent) must(await db.from("push_sent").upsert(mark)); // rien d'envoyé : on réessaie à la prochaine synchro
+    await notify(userId, `${lowKey(low)}|${a.id}`, { ...lowText(low), tag: "low-balance" });
   }
+}
+
+// ---------- Notifs freelance : déclaration URSSAF, formulaire CFE, fin de l'ACRE, plafond de TVA ----------
+async function alertTax(userId: string) {
+  const settings = must(await db.from("freelance_tax").select("start_on,acre_until,income_keys,salary,cfe_done").eq("user_id", userId).maybeSingle()) as Json;
+  if (!settings) return;
+  const rows = must(await db.from("freelance_months").select("month,revenue_cents,done").eq("user_id", userId)) as Json[];
+  const txs = must(await db.from("bank_transactions").select("day,amount_cents,currency,label").eq("user_id", userId)
+    .or("label.ilike.VIR*,label.ilike.*URSSAF*").order("day", { ascending: false }).limit(1000)) as Json[];
+  const state = freelanceTax({ settings, rows, incomes: txs.filter((t) => isIncome(t, settings.income_keys)), urssaf: txs.filter((t) => /urssaf/i.test(t.label)) }, parisDay());
+  for (const r of state.reminders) await notify(userId, r.key, { title: r.title, body: r.body, tag: `tax-${r.kind}` });
 }
 
 // Renvoie null si le budget du jour est atteint.
@@ -238,6 +256,7 @@ async function sync(userId: string, trigger: "auto" | "manual" | "connect", sess
   const errors = results.filter((r) => !r).length;
   await db.from("bank_sync_runs").update({ finished_at: new Date().toISOString(), ok: !errors }).eq("id", run);
   await alertLow(userId).catch((e) => logError("alerte solde", e)); // ne doit jamais faire échouer la synchro
+  await alertTax(userId).catch((e) => logError("alerte freelance", e));
   return { ok: !errors, errors };
 }
 

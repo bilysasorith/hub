@@ -5,6 +5,7 @@ import { cheatStats } from "./lib/cheat-stats.js";
 import { moveRange, resizeEnd } from "./lib/drag-math.js";
 import { validateRequest, conflictsWith, loadGuest, rememberRequest } from "./lib/booking.js";
 import { SUIVI_RAW, CHECK_FROM, ALERT_AT, parseSuivi, minutesByDay, monthTotal, pendingDays, hm as hmFl, parseDuration } from "./lib/freelance.js";
+import { freelanceTax, hasAcre } from "./lib/freelance-tax.js";
 import { isWatched, lowBalance, lowText } from "./lib/low-balance.js";
 import { classify, ownNames, dropCardCopies, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals, debtKey, isDebtPayment, debtStatus } from "./lib/finance.js";
 import { spendByCategory } from "./lib/categories.js";
@@ -3967,7 +3968,7 @@ async function catchUpCourse(title) {
 // ---------- Finances ----------
 // Données bancaires : gardées en mémoire seulement (ni localStorage, ni service worker), et
 // effacées à la déconnexion. Chaque période affichée (mois ou semaine) est chargée à la demande.
-const blankFinance = () => ({ uid: null, accounts: [], connections: [], marks: [], savings: [], debts: [], rules: [], recent: [], own: new Set(), rev: 0, ranges: new Map() });
+const blankFinance = () => ({ uid: null, accounts: [], connections: [], marks: [], savings: [], debts: [], rules: [], recent: [], own: new Set(), tax: null, taxMonths: [], transfers: [], rev: 0, ranges: new Map() });
 let _fin = blankFinance();
 let _finMonth = 0;       // 0 = mois en cours, -1 = mois précédent…
 let _finBusy = false;    // synchro manuelle en cours
@@ -4014,18 +4015,20 @@ async function loadFinance(fin, r, from, to) {
       const since = [...savings.map((x) => x.balance_on), ...debts.map((x) => x.left_on)].sort()[0];
       return [savings, debts, since ? await readTxs((q) => q.gt("day", since).eq("currency", "EUR")) : []];
     };
-    const [accounts, connections, marks, rules, [savings, debts, recent], transfers, txs] = await Promise.all([
+    const [accounts, connections, marks, rules, [savings, debts, recent], [tax], taxMonths, transfers, txs] = await Promise.all([
       get(store.sb.from("bank_accounts").select("id,session_id,bank,name,iban_last4,currency,balance_cents,last_sync_at,last_error").order("bank").order("name")),
       get(store.sb.from("bank_connections").select("session_id,valid_until")),
       get(store.sb.from("bank_tx_marks").select("account_id,tx_key,counted,savings_id")),
       get(store.sb.from("bank_rules").select("label_key,outgoing,savings_id")),
       readSavings(),
-      readTxs((q) => q.ilike("label", "VIR%")), // pour retrouver le nom du titulaire
+      get(store.sb.from("freelance_tax").select("start_on,acre_until,income_keys,salary,cfe_done")),
+      get(store.sb.from("freelance_months").select("month,revenue_cents,done")),
+      readTxs((q) => q.or("label.ilike.VIR*,label.ilike.*URSSAF*")), // nom du titulaire et chiffre d'affaires
       readTxs((q) => q.gte("day", addDays(from, -FIN_PAD)).lte("day", addDays(to, FIN_PAD))),
     ]);
     if (fin !== _fin) return; // déconnexion ou autre compte entre-temps : on jette
-    Object.assign(fin, { accounts, connections, recent, own: ownNames(transfers) });
-    if (fin.rev === rev) Object.assign(fin, { marks, rules, savings, debts }); // un choix fait entre-temps l'emporte sur la lecture
+    Object.assign(fin, { accounts, connections, recent, transfers, own: ownNames(transfers) });
+    if (fin.rev === rev) Object.assign(fin, { marks, rules, savings, debts, tax: tax || null, taxMonths }); // un choix fait entre-temps l'emporte sur la lecture
     Object.assign(r, { state: "ok", txs });
   } catch (e) {
     if (fin !== _fin) return;
@@ -4039,7 +4042,7 @@ function staleFinance() {
 }
 // Applique un choix à l'écran, l'enregistre, et revient en arrière si l'enregistrement échoue.
 async function finWrite(change, save) {
-  const fin = _fin, before = { marks: fin.marks, rules: fin.rules, savings: fin.savings, debts: fin.debts };
+  const fin = _fin, before = { marks: fin.marks, rules: fin.rules, savings: fin.savings, debts: fin.debts, tax: fin.tax, taxMonths: fin.taxMonths };
   fin.rev++;
   Object.assign(fin, change); rerender();
   let error;
@@ -4109,7 +4112,7 @@ function openCategory(c, monthName, range) {
 // Graphique « argent possédé en fin de mois ». Toucher une barre ouvre le mois.
 function finChart(r, total, month, today) {
   if (r?.state !== "ok") return `<p class="fin-cap">${r?.state === "error" ? "Historique indisponible." : "Calcul de l'historique…"}</p>`;
-  const pts = monthlyTotals(total, _fin.accounts, classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own), today);
+  const pts = monthlyTotals(total, _fin.accounts, classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys), today);
   if (pts.length < 2) return `<p class="fin-cap">Le graphique par mois apparaîtra dès qu'il y aura assez d'historique.</p>`;
   const hi = Math.max(0, ...pts.map((p) => p.cents)), lo = Math.min(0, ...pts.map((p) => p.cents)), span = hi - lo || 1;
   const pct = (n) => (n / span * 100).toFixed(2) + "%";
@@ -4156,7 +4159,7 @@ function renderFinance() {
   }
 
   const month = from.slice(0, 7);
-  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own);
+  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
   const list = all.filter((t) => t.day.startsWith(month));
   const { EUR, ...others } = monthSummary(all, month);
   const sum = EUR || { in: 0, out: 0, net: 0 };
@@ -4194,7 +4197,7 @@ function renderFinance() {
 
   const byDay = new Map();
   list.forEach((t) => { if (!byDay.has(t.day)) byDay.set(t.day, []); byDay.get(t.day).push(t); });
-  const recent = classify(_fin.recent, _fin.marks, _fin.rules, _fin.savings, _fin.own);
+  const recent = classify(_fin.recent, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
   const saved = _fin.savings.map((s) => ({ s, cents: savingsBalance(s, recent) }));
   // Total du moment (pas du mois affiché) : comptes en euros + épargne.
   const inAccounts = _fin.accounts.filter((a) => (a.currency || "EUR") === "EUR").reduce((n, a) => n + (a.balance_cents ?? 0), 0);
@@ -4212,7 +4215,7 @@ function renderFinance() {
   const cats = spendByCategory(all, month, _fin.debts);
   const savingsRow = ({ s, cents }) => `<button type="button" class="fin-row" data-sav="${s.id}"><span class="t">${esc(s.name)}</span><span class="a">${fmtMoney(cents)}</span></button>`;
   const bankOf = new Map(_fin.accounts.map((a) => [a.id, a.bank]));
-  const tags = (t) => [bankOf.has(t.account_id) ? esc(finBank(bankOf.get(t.account_id)).name) : "", t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
+  const tags = (t) => [bankOf.has(t.account_id) ? esc(finBank(bankOf.get(t.account_id)).name) : "", t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.income ? "freelance" : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
   const opRow = (t) => `<button type="button" class="fin-row${t.counted ? "" : " is-off"}" data-op="${all.indexOf(t)}">
     ${bankOf.has(t.account_id) ? finBadge(bankOf.get(t.account_id)) : ""}<span class="t">${esc(t.label)}${tags(t) ? `<small>${tags(t)}</small>` : ""}</span>
     <span class="a${t.counted && t.amount_cents > 0 ? " is-in" : ""}">${finSigned(t)}</span></button>`;
@@ -4241,6 +4244,7 @@ function renderFinance() {
     <p class="section-label">Épargne${saved.length ? ` · ${fmtMoney(inSavings)}` : ""}</p>
     <section class="card fin-list">${saved.map(savingsRow).join("") || `<p class="fin-hint">Les banques ne transmettent pas les livrets. Ajoute-les ici pour suivre ton épargne.</p>`}</section>
     <div class="fin-actions"><button class="btn is-ghost" type="button" id="sav-add">${ico("i-plus", "")}Ajouter un livret</button></div>
+    ${taxHtml(taxState())}
     <p class="section-label">Reste à rembourser</p>
     ${_fin.debts.length ? `<section class="card fin-list">${_fin.debts.map(debtRow).join("")}</section>` : ""}
     <div class="fin-actions"><button class="btn is-ghost" type="button" id="debt-add">${ico("i-plus", "")}Ajouter une dette</button></div>
@@ -4263,6 +4267,8 @@ function renderFinance() {
   }));
   viewEl.querySelector("#fin-add").addEventListener("click", openBankPicker);
   viewEl.querySelector("#debt-add").addEventListener("click", () => openDebt(null));
+  viewEl.querySelector("#tax-months")?.addEventListener("click", openTaxMonths);
+  viewEl.querySelector("[data-cfe]")?.addEventListener("click", () => { sfx("check"); saveTax({ cfe_done: true }); });
   viewEl.querySelectorAll("[data-debt]").forEach((b) => b.addEventListener("click", () => {
     const d = _fin.debts.find((d) => d.id === b.dataset.debt);
     openDebt(d, { left: debtStatus(d, _fin.recent, [], today).left });
@@ -4297,9 +4303,11 @@ const saveMark = (row) => finWrite({ marks: _fin.marks.filter((m) => !sameOp(row
 function openOperation(range, t) {
   const out = t.amount_cents < 0, linked = t.savings_id && finSavingsName(t.savings_id);
   const debt = _fin.debts.find((d) => isDebtPayment(t, d));
+  const incKey = labelKey(t.label), isInc = !!_fin.tax?.income_keys.includes(incKey), canIncome = !!_fin.tax && !out && t.currency === "EUR" && incKey.length > 2;
   const byRule = linked && !_fin.marks.some(sameOp(t));
   const why = linked ? `Virement ${out ? "vers" : "depuis"} « ${esc(linked)} »${byRule ? ", reconnu tout seul" : ""} : il n'entre pas dans les totaux.`
     : t.internal ? "Reconnu comme un virement entre tes comptes : il n'entre pas dans les totaux."
+    : t.income ? "Reconnu comme du chiffre d'affaires freelance : il compte dans tes entrées."
     : t.counted ? `Cette opération compte dans tes ${out ? "sorties" : "entrées"}.` : "Tu as choisi de ne pas compter cette opération.";
   const ov = openSheet(`<h2 class="sheet-h">${esc(t.label)}</h2>
     <p class="sheet-sub">${fmtDayLabel.format(new Date(t.day + "T12:00:00Z"))}</p>
@@ -4311,6 +4319,7 @@ function openOperation(range, t) {
     <div class="fin-pick" role="group" aria-labelledby="op-sav-h">${_fin.savings.map((s) => `<button type="button" data-link="${s.id}" aria-pressed="${s.id === t.savings_id}">${esc(s.name)}</button>`).join("")}
       <button type="button" id="op-sav-new">${ico("i-plus", "")}Nouveau livret</button></div>` : ""}
     ${out && t.currency === "EUR" && t.counted ? (debt ? `<p class="sheet-note">Rembourse « ${esc(debt.name)} ».</p>` : debtKey(t.label).length > 2 ? `<div class="fin-pick"><button type="button" id="op-debt">${ico("i-plus", "")}C'est un remboursement de dette</button></div>` : "") : ""}
+    ${canIncome ? `<div class="fin-pick"><button type="button" id="op-income" aria-pressed="${isInc}">${isInc ? "Ce n'est pas du freelance" : `${ico("i-plus", "")}C'est un revenu freelance`}</button></div>` : ""}
     <div class="sheet-actions"><button class="btn is-ghost" type="button" id="op-close">Fermer</button>
       <button class="btn" type="button" id="op-toggle">${t.counted ? "Ne pas compter" : "Compter"}</button></div>`);
   ov.querySelector("#op-close").addEventListener("click", closeSheet);
@@ -4318,9 +4327,13 @@ function openOperation(range, t) {
     if (b.dataset.link === t.savings_id) closeSheet(); else linkSavings(t, b.dataset.link);
   }));
   ov.querySelector("#op-sav-new")?.addEventListener("click", () => openSavings(null, 0, (id) => linkSavings(t, id)));
+  ov.querySelector("#op-income")?.addEventListener("click", () => {
+    const income_keys = isInc ? _fin.tax.income_keys.filter((k) => k !== incKey) : _fin.tax.income_keys.concat(incKey);
+    closeSheet("silent"); sfx("check"); saveTax({ income_keys });
+  });
   ov.querySelector("#op-debt")?.addEventListener("click", () => openDebt(null, { key: debtKey(t.label) }));
   ov.querySelector("#op-toggle").addEventListener("click", () => {
-    const counted = toggleMark(range.txs, _fin.marks, t, _fin.rules, _fin.savings, _fin.own);
+    const counted = toggleMark(range.txs, _fin.marks, t, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
     closeSheet("silent"); sfx("toggle");
     if (counted !== null) saveMark({ account_id: t.account_id, tx_key: t.tx_key, counted, savings_id: null });
     else finWrite({ marks: _fin.marks.filter((m) => !sameOp(t)(m)) },
@@ -4387,6 +4400,70 @@ function openDebt(d, { left = 0, key = "" } = {}) {
     const { id, ...fields } = row;
     await finWrite({ debts: d ? _fin.debts.map((x) => x.id === id ? row : x) : _fin.debts.concat(row) },
       (sb) => d ? sb.from("bank_debts").update(fields).eq("id", id) : sb.from("bank_debts").insert(row));
+  });
+}
+
+// ---------- Freelance : chiffre d'affaires, URSSAF, impôt à prévoir ----------
+function taxState() {
+  if (!_fin.tax) return null;
+  const ops = classify(_fin.transfers, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax.income_keys);
+  return freelanceTax({ settings: _fin.tax, rows: _fin.taxMonths, incomes: ops.filter((t) => t.income && t.counted), urssaf: _fin.transfers.filter((t) => /urssaf/i.test(t.label)) }, dayKey(now()));
+}
+const taxDay = (day) => fmtRange.format(new Date(day + "T12:00:00Z")).replace(/\.$/, "");
+const taxMonthName = (m) => cap(fmtMonthY.format(new Date(m + "-01T00:00:00Z")));
+const saveTax = (change) => finWrite({ tax: { ..._fin.tax, ...change } }, (sb) => sb.from("freelance_tax").update(change).eq("user_id", _fin.uid));
+const euros0 = (c) => fmtMoney(c).replace(/,00(?=\s)/, "");
+
+function taxHtml(s) {
+  if (!s) return "";
+  const row = (k, small, v, cls = "") => `<div class="fin-row${cls}"><span class="t">${k}${small ? `<small>${small}</small>` : ""}</span><span class="a">${v}</span></div>`;
+  const taxNote = _fin.tax.salary === "apprenti" ? "probablement rien avec un salaire d'apprenti, à confirmer" : "estimation prudente, à payer l'an prochain";
+  return `<p class="section-label">Freelance · ${s.year}</p>
+    ${s.reminders.map((r) => `<div class="fin-warn" role="status">${ico("i-alert")}<span><b>${esc(r.title)}</b><br>${esc(r.body)}</span>${r.kind === "cfe" ? `<button class="btn" type="button" data-cfe>C'est fait</button>` : ""}</div>`).join("")}
+    <section class="card fin-list">
+      ${row("Chiffre d'affaires", `${euros0(s.charges)} de cotisations URSSAF`, euros0(s.revenue))}
+      ${row("URSSAF à payer", s.next ? `${taxMonthName(s.next.month)}, à déclarer avant le ${taxDay(s.next.deadline)}` : "", euros0(s.toPay))}
+      ${row("Impôt à prévoir", taxNote, euros0(s.tax))}
+      ${row("<b>À mettre de côté</b>", "", euros0(s.aside))}
+    </section>
+    <div class="fin-actions"><button class="btn is-ghost" type="button" id="tax-months">${ico("i-brief", "")}Voir mois par mois</button></div>`;
+}
+function openTaxMonths() {
+  const s = taxState();
+  const state = (m) => m.done ? "payé" : m.open ? "en cours" : `à déclarer avant le ${taxDay(m.deadline)}`;
+  const acre = _fin.tax.acre_until, pick = [["apprenti", "Apprentissage"], ["autre", "Autre contrat"], ["inconnu", "Je ne sais pas"]];
+  const ov = openSheet(`<h2 class="sheet-h">Freelance mois par mois</h2>
+    <p class="sheet-sub">${acre ? `Cotisations réduites (ACRE) jusqu'au ${taxDay(acre)} ${acre.slice(0, 4)}` : "Cotisations au taux plein"}</p>
+    <div class="fin-ops">${[...s.months].reverse().map((m) => `<button type="button" class="fin-row" data-tax-m="${m.month}"><span class="t">${taxMonthName(m.month)}<small>URSSAF ${euros0(m.due)} · ${state(m)}</small></span><span class="a">${euros0(m.revenue)}</span></button>`).join("")}</div>
+    <p class="fin-pick-h" id="tax-sal-h">Mon contrat salarié (pour estimer l'impôt)</p>
+    <div class="fin-pick" role="group" aria-labelledby="tax-sal-h">${pick.map(([id, name]) => `<button type="button" data-sal="${id}" aria-pressed="${_fin.tax.salary === id}">${name}</button>`).join("")}</div>
+    <div class="sheet-actions"><button class="btn is-ghost" type="button" id="tax-close">Fermer</button></div>`);
+  ov.querySelector("#tax-close").addEventListener("click", closeSheet);
+  ov.querySelectorAll("[data-tax-m]").forEach((b) => b.addEventListener("click", () => openTaxMonth(s.months.find((m) => m.month === b.dataset.taxM))));
+  ov.querySelectorAll("[data-sal]").forEach((b) => b.addEventListener("click", () => {
+    ov.querySelectorAll("[data-sal]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    sfx("tick"); saveTax({ salary: b.dataset.sal });
+  }));
+}
+function openTaxMonth(m) {
+  const ov = openSheet(`<h2 class="sheet-h">${taxMonthName(m.month)}</h2>
+    <p class="sheet-sub">Taux ${hasAcre(m.month, _fin.tax.acre_until) ? "réduit (ACRE)" : "plein"} · URSSAF ${euros0(m.due)}</p>
+    <form id="tax-form" class="sheet-form" novalidate>
+      <label>Chiffre d'affaires encaissé (€)<input id="tax-rev" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${(m.revenue / 100).toFixed(2).replace(".", ",")}"></label>
+      <div class="fin-pick"><button type="button" id="tax-done" aria-pressed="${m.done}">Déclaré et payé</button></div>
+      <div class="sheet-actions"><button class="btn is-ghost" type="button" id="tax-back">Retour</button><button class="btn" type="submit">Enregistrer</button></div>
+    </form>`);
+  const rev = ov.querySelector("#tax-rev"), done = ov.querySelector("#tax-done");
+  rev.addEventListener("input", () => rev.removeAttribute("aria-invalid"));
+  done.addEventListener("click", () => { done.setAttribute("aria-pressed", done.getAttribute("aria-pressed") !== "true"); sfx("tick"); });
+  ov.querySelector("#tax-back").addEventListener("click", openTaxMonths);
+  ov.querySelector("#tax-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const revenue_cents = parseMoney(rev.value);
+    if (revenue_cents === null || revenue_cents < 0) { rev.setAttribute("aria-invalid", "true"); rev.focus(); return; }
+    const row = { month: m.month, revenue_cents, done: done.getAttribute("aria-pressed") === "true" };
+    closeSheet("silent"); sfx("check");
+    finWrite({ taxMonths: _fin.taxMonths.filter((x) => x.month !== m.month).concat(row) }, (sb) => sb.from("freelance_months").upsert(row));
   });
 }
 
@@ -4490,7 +4567,7 @@ function weekSpend(days) {
   if (!_store?.session || days[0].key > dayKey(now())) return null;
   const r = finRange(days[0].key, days[6].key);
   if (r?.state !== "ok" || !_fin.accounts.length) return null;
-  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own);
+  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
   return { total: spentBetween(all, days[0].key, days[6].key), byDay: spentByDay(all) };
 }
 const weekSpent = (days, spend) => spend
