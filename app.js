@@ -4057,7 +4057,12 @@ function finMonthRange() {
   return { first, from: iso(first), to: iso(new Date(Date.UTC(Y, M + _finMonth, 0))) };
 }
 const finSigned = (t) => (t.amount_cents > 0 ? "+" : "") + fmtMoney(t.amount_cents, t.currency);
-const finAccountName = (a) => a ? `${a.bank} · ${a.name}${a.iban_last4 ? ` ··${a.iban_last4}` : ""}` : "Compte";
+// Nom court + pastille (lettres et couleur) pour reconnaître la banque d'un coup d'œil.
+const finBank = (bank) => /bourso/i.test(bank) ? { name: "BoursoBank", ab: "B", cls: "is-bourso" }
+  : /caisse d.\s?[eé]pargne/i.test(bank) ? { name: "Caisse d'Épargne", ab: "CE", cls: "is-ce" }
+  : { name: bank, ab: bank.trim().slice(0, 2).toUpperCase(), cls: "" };
+const finBadge = (bank) => { const b = finBank(bank); return `<span class="fin-bk ${b.cls}" aria-hidden="true">${esc(b.ab)}</span>`; };
+const finAccountName = (a) => a ? `${finBank(a.bank).name} · ${a.name}${a.iban_last4 ? ` ··${a.iban_last4}` : ""}` : "Compte";
 
 function renderFinance() {
   titleEl.textContent = "Finances";
@@ -4114,7 +4119,7 @@ function renderFinance() {
   // Cartes (sans IBAN) à 0 : leurs dépenses passent par le compte courant, la ligne n'apprend rien.
   // Un vrai compte à 0 ou une carte en erreur restent affichés.
   const shown = _fin.accounts.filter((a) => a.iban_last4 || a.balance_cents !== 0 || a.last_error);
-  const accountRow = (a) => `<div class="fin-row"><span class="t">${esc(finAccountName(a))}${a.last_error ? `<small class="is-bad">${esc(a.last_error)}</small>` : ""}</span>
+  const accountRow = (a) => `<div class="fin-row">${finBadge(a.bank)}<span class="t">${esc(finBank(a.bank).name)}<small>${esc(a.name)}${a.iban_last4 ? ` ··${esc(a.iban_last4)}` : ""}</small>${a.last_error ? `<small class="is-bad">${esc(a.last_error)}</small>` : ""}</span>
     <span class="a">${a.balance_cents == null ? "—" : fmtMoney(a.balance_cents, a.currency || "EUR")}</span></div>`;
 
   const byDay = new Map();
@@ -4125,9 +4130,10 @@ function renderFinance() {
   const inAccounts = _fin.accounts.filter((a) => (a.currency || "EUR") === "EUR").reduce((n, a) => n + (a.balance_cents ?? 0), 0);
   const inSavings = saved.reduce((n, x) => n + x.cents, 0);
   const savingsRow = ({ s, cents }) => `<button type="button" class="fin-row" data-sav="${s.id}"><span class="t">${esc(s.name)}</span><span class="a">${fmtMoney(cents)}</span></button>`;
-  const tags = (t) => [t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
+  const bankOf = new Map(_fin.accounts.map((a) => [a.id, a.bank]));
+  const tags = (t) => [bankOf.has(t.account_id) ? esc(finBank(bankOf.get(t.account_id)).name) : "", t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
   const opRow = (t) => `<button type="button" class="fin-row${t.counted ? "" : " is-off"}" data-op="${all.indexOf(t)}">
-    <span class="t">${esc(t.label)}${tags(t) ? `<small>${tags(t)}</small>` : ""}</span>
+    ${bankOf.has(t.account_id) ? finBadge(bankOf.get(t.account_id)) : ""}<span class="t">${esc(t.label)}${tags(t) ? `<small>${tags(t)}</small>` : ""}</span>
     <span class="a${t.counted && t.amount_cents > 0 ? " is-in" : ""}">${finSigned(t)}</span></button>`;
 
   viewEl.innerHTML = `
