@@ -6,6 +6,7 @@ import { moveRange, resizeEnd } from "./lib/drag-math.js";
 import { validateRequest, conflictsWith, loadGuest, rememberRequest } from "./lib/booking.js";
 import { SUIVI_RAW, CHECK_FROM, ALERT_AT, parseSuivi, minutesByDay, monthTotal, pendingDays, hm as hmFl, parseDuration } from "./lib/freelance.js";
 import { classify, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals } from "./lib/finance.js";
+import { spendByCategory } from "./lib/categories.js";
 
 const SUPABASE_VERSION = "2.47.10";
 const cfg = window.HUB_CONFIG || {};
@@ -4064,6 +4065,32 @@ const finBank = (bank) => /bourso/i.test(bank) ? { name: "BoursoBank", ab: "B", 
 const finBadge = (bank) => { const b = finBank(bank); return `<span class="fin-bk ${b.cls}" aria-hidden="true">${esc(b.ab)}</span>`; };
 const finAccountName = (a) => a ? `${finBank(a.bank).name} · ${a.name}${a.iban_last4 ? ` ··${a.iban_last4}` : ""}` : "Compte";
 
+// Camembert des dépenses du mois. La liste donne les montants exacts et ouvre le détail.
+function finPie(cats) {
+  if (!cats.length) return "";
+  const total = cats.reduce((n, c) => n + c.cents, 0);
+  let at = 0;
+  const arcs = cats.map((c) => {
+    const len = c.cents / total * 100, gap = cats.length > 1 ? Math.min(.8, len / 2) : 0;
+    const arc = `<circle class="c${c.slot}" r="40" cx="50" cy="50" pathLength="100" stroke-dasharray="${(len - gap).toFixed(3)} 100" stroke-dashoffset="${(-at).toFixed(3)}"><title>${c.name} : ${fmtMoney(c.cents)}</title></circle>`;
+    at += len;
+    return arc;
+  }).join("");
+  const pct = (c) => { const p = Math.round(c.cents / total * 100); return p ? `${p} %` : "< 1 %"; };
+  const rows = [...cats].sort((a, b) => b.cents - a.cents).map((c) => `<button type="button" class="fin-row" data-cat="${c.id}"><i class="fin-dot c${c.slot}" aria-hidden="true"></i><span class="t">${c.name}</span><span class="pc">${pct(c)}</span><span class="a">${fmtMoney(c.cents)}</span></button>`).join("");
+  return `<p class="section-label">Où part ton argent</p>
+    <section class="card fin-pie"><div class="fin-donut" aria-hidden="true"><svg viewBox="0 0 100 100">${arcs}</svg><span><small>Dépensé</small><b>${fmtMoney(total)}</b></span></div>
+      <div class="fin-cats">${rows}</div></section>`;
+}
+function openCategory(c, monthName) {
+  const ov = openSheet(`<h2 class="sheet-h">${c.name}</h2>
+    <p class="sheet-sub">${monthName} · ${c.ops.length} opération${c.ops.length > 1 ? "s" : ""}</p>
+    <p class="fin-big">${fmtMoney(c.cents)}</p>
+    <div class="fin-ops">${[...c.ops].sort((a, b) => a.amount_cents - b.amount_cents).map((t) => `<div class="fin-row"><span class="t">${esc(t.label)}<small>${fmtDayLabel.format(new Date(t.day + "T12:00:00Z"))}</small></span><span class="a">${fmtMoney(-t.amount_cents)}</span></div>`).join("")}</div>
+    <div class="sheet-actions"><button class="btn is-ghost" type="button" id="cat-close">Fermer</button></div>`);
+  ov.querySelector("#cat-close").addEventListener("click", closeSheet);
+}
+
 // Graphique « argent possédé en fin de mois ». Toucher une barre ouvre le mois.
 function finChart(r, total, month, today) {
   if (r?.state !== "ok") return `<p class="fin-cap">${r?.state === "error" ? "Historique indisponible." : "Calcul de l'historique…"}</p>`;
@@ -4154,6 +4181,7 @@ function renderFinance() {
   const [ty, tm] = today.split("-").map(Number);
   const past = finRange(new Date(Date.UTC(ty, tm - 12, 1)).toISOString().slice(0, 10), today); // 12 mois
   const chart = finChart(past, inAccounts + inSavings, month, today);
+  const cats = spendByCategory(all, month);
   const savingsRow = ({ s, cents }) => `<button type="button" class="fin-row" data-sav="${s.id}"><span class="t">${esc(s.name)}</span><span class="a">${fmtMoney(cents)}</span></button>`;
   const bankOf = new Map(_fin.accounts.map((a) => [a.id, a.bank]));
   const tags = (t) => [bankOf.has(t.account_id) ? esc(finBank(bankOf.get(t.account_id)).name) : "", t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
@@ -4175,6 +4203,7 @@ function renderFinance() {
       ${line("is-in", "Entrées", sum.in, "+")}${line("is-out", "Sorties", sum.out, "−")}${line("is-net", "Reste", sum.net, sum.net > 0 ? "+" : "")}
       ${Object.entries(others).map(([cur, s]) => `<p class="fin-other">En ${esc(cur)} : ${[s.in && "+" + fmtMoney(s.in, cur), s.out && "−" + fmtMoney(s.out, cur)].filter(Boolean).join(" · ")}</p>`).join("")}
     </section>
+    ${finPie(cats)}
     <p class="section-label">Comptes · ${syncLabel}</p>
     <section class="card fin-list">${(shown.length ? shown : _fin.accounts).map(accountRow).join("")}</section>
     <div class="fin-actions">
@@ -4192,6 +4221,7 @@ function renderFinance() {
     _finMonth = d ? Math.min(0, _finMonth + d) : 0;
     sfx("tick"); rerender();
   }));
+  viewEl.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => openCategory(cats.find((c) => c.id === b.dataset.cat), monthName)));
   viewEl.querySelectorAll("[data-fin-go]").forEach((b) => b.addEventListener("click", () => {
     const go = b.dataset.finGo, [y, m] = go.split("-").map(Number);
     _finMonth = Math.min(0, (y - ty) * 12 + m - tm);
