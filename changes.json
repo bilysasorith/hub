@@ -1,6 +1,19 @@
 {
-  "generatedAt": "2026-12-16T16:44:19.971Z",
+  "generatedAt": "2026-12-23T09:37:05.645Z",
   "items": [
+    {
+      "ts": "2026-12-23T09:37:05.645Z",
+      "type": "modified",
+      "uid": "c-ad0bab7e7b82d4d3",
+      "title": "Data Analyst Certification",
+      "start": "2027-01-13T07:00:00.000Z",
+      "changes": {
+        "room": {
+          "from": "",
+          "to": "Efrei Bat. H H309"
+        }
+      }
+    },
     {
       "ts": "2026-12-16T16:44:19.971Z",
       "type": "added",
@@ -138,75 +151,6 @@
         "time": {
           "from": "2026-12-11T12:40:00.000Z",
           "to": "2026-12-11T12:40:00.000Z"
-        }
-      }
-    },
-    {
-      "ts": "2026-11-26T21:05:35.557Z",
-      "type": "added",
-      "uid": "c-c0c1a8dfcbb4c253",
-      "title": "Une histoire de la philosophie",
-      "start": "2027-02-24T14:00:00.000Z",
-      "room": "Efrei Bat. H H422"
-    },
-    {
-      "ts": "2026-11-26T21:05:35.557Z",
-      "type": "added",
-      "uid": "c-71a49f916fbfeb26",
-      "title": "Big Data Processing",
-      "start": "2027-03-03T12:40:00.000Z",
-      "room": "Efrei Bat. B B010"
-    },
-    {
-      "ts": "2026-11-26T21:05:35.557Z",
-      "type": "removed",
-      "uid": "c-524a32e4e665c820",
-      "title": "Engineering Project",
-      "start": "2026-11-27T08:10:00.000Z",
-      "room": "Comodal"
-    },
-    {
-      "ts": "2026-11-26T21:05:35.557Z",
-      "type": "removed",
-      "uid": "c-c6dffc36673b2d13",
-      "title": "Une histoire de la philosophie",
-      "start": "2027-02-24T07:45:00.000Z",
-      "room": "Efrei Bat. H H422"
-    },
-    {
-      "ts": "2026-11-26T21:05:35.557Z",
-      "type": "removed",
-      "uid": "c-fd8e09ff74484687",
-      "title": "Big Data Processing",
-      "start": "2027-03-05T12:40:00.000Z",
-      "room": "Efrei Bat. H H422"
-    },
-    {
-      "ts": "2026-11-26T11:56:15.121Z",
-      "type": "added",
-      "uid": "c-bf01d457668322e8",
-      "title": "Big Data Processing",
-      "start": "2027-01-25T13:00:00.000Z",
-      "room": "Efrei Bat. H H102"
-    },
-    {
-      "ts": "2026-11-25T16:51:06.126Z",
-      "type": "removed",
-      "uid": "c-02f721079fcdc18c",
-      "title": "Big Data Processing",
-      "start": "2026-12-10T07:00:00.000Z",
-      "room": "Efrei Bat. H H419"
-    },
-    {
-      "ts": "2026-11-25T16:51:06.126Z",
-      "type": "modified",
-      "uid": "c-db95a7a4abfb9f25",
-      "title": "Big Data Processing",
-      "start": "2027-01-26T07:00:00.000Z",
-      "changes": {
-        "room": {
-          "from": "Efrei Bat. BDX 217",
-          "to": "Efrei Bat. A A207"
         }
       }
     }
