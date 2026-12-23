@@ -1442,7 +1442,91 @@ function weekNav(days) {
     <button class="wk-seg-ic" data-wk="-1" aria-label="Semaine précédente">${chevron("l")}</button>
     <button class="wk-seg-now${weekOffset === 0 ? " is-current" : ""}" data-wk="0">${label}</button>
     <button class="wk-seg-ic" data-wk="1" aria-label="Semaine suivante">${chevron("r")}</button>
-  </div>`;
+  </div>
+  <button type="button" class="icon-btn wk-cal-btn${mcalShown() ? " is-on" : ""}" id="mcal-toggle" aria-label="Calendrier du mois" aria-expanded="${mcalShown()}" title="Calendrier du mois">${ico("i-today")}</button>`;
+}
+
+// ---------- Mini-calendrier (vue Semaine) : un clic sur un jour ouvre sa semaine ----------
+// Grand écran : colonne à gauche de la grille, ouverte par défaut (choix retenu sur l'appareil).
+// Ailleurs : replié, s'ouvre au-dessus de la grille et se referme une fois le jour choisi.
+const mcalDocked = () => window.matchMedia("(min-width: 1100px)").matches;
+let _mcalPop = false;       // ouvert sur petit écran
+let _mcalYm = null;         // mois affiché, "AAAA-MM"
+let _mcalFor = null;        // semaine pour laquelle ce mois a été choisi (sinon il suit la semaine)
+let _mcalMonths = false;    // choix du mois à la place des jours
+const mcalShown = () => mcalDocked() ? localStorage_get("hub.mcal") !== "0" : _mcalPop;
+const fmtMonthY = new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", month: "long", year: "numeric" });
+const fmtDayFull = new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+function miniCal(days) {
+  if (_mcalFor !== weekOffset || !_mcalYm) { _mcalFor = weekOffset; _mcalYm = days[3].key.slice(0, 7); _mcalMonths = false; }
+  const [y, m] = _mcalYm.split("-").map(Number);
+  const today = dayKey(new Date());
+  const picked = weekDay >= 0 ? days[weekDay].key : "";
+  const chevron = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const unit = _mcalMonths ? ["Année précédente", "Année suivante"] : ["Mois précédent", "Mois suivant"];
+  const head = `<div class="mc-head">
+    <button type="button" class="mc-title" data-mtitle aria-expanded="${_mcalMonths}">${_mcalMonths ? y : cap(fmtMonthY.format(new Date(Date.UTC(y, m - 1, 1))))}${chevron("M7 10l5 5 5-5")}</button>
+    <button type="button" class="mc-ic" data-mstep="-1" aria-label="${unit[0]}">${chevron("M15 6l-6 6 6 6")}</button>
+    <button type="button" class="mc-ic" data-mstep="1" aria-label="${unit[1]}">${chevron("M9 6l6 6-6 6")}</button></div>`;
+  if (_mcalMonths) {
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const ym = `${y}-${String(i + 1).padStart(2, "0")}`;
+      return `<button type="button" class="mc-m${ym === today.slice(0, 7) ? " is-today" : ""}${i + 1 === m ? " is-sel" : ""}" data-mym="${ym}">${cap(fmtMonShort(ym + "-01")).replace(/\.$/, "")}</button>`;
+    }).join("");
+    return `${head}<div class="mc-months">${months}</div>`;
+  }
+  // Toujours 6 semaines : la hauteur ne bouge pas d'un mois à l'autre.
+  const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+  let rows = "";
+  for (let w = 0; w < 6; w++) {
+    let cells = "", on = false;
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(Date.UTC(y, m - 1, 1 - lead + w * 7 + i));
+      const k = d.toISOString().slice(0, 10);
+      if (k === days[0].key) on = true;
+      cells += `<button type="button" class="mc-d${k.slice(0, 7) !== _mcalYm ? " is-out" : ""}${k === today ? " is-today" : ""}${k === picked ? " is-sel" : ""}" data-mday="${k}" aria-label="${fmtDayFull.format(d)}"${k === today ? ' aria-current="date"' : ""}>${d.getUTCDate()}</button>`;
+    }
+    rows += `<div class="mc-w${on ? " is-on" : ""}">${cells}</div>`;
+  }
+  return `${head}<div class="mc-w mc-dow" aria-hidden="true">${["L", "M", "M", "J", "V", "S", "D"].map((l) => `<span>${l}</span>`).join("")}</div>${rows}`;
+}
+
+function wireMiniCal(days) {
+  viewEl.querySelector("#mcal-toggle")?.addEventListener("click", () => {
+    if (mcalDocked()) { try { localStorage.setItem("hub.mcal", mcalShown() ? "0" : "1"); } catch {} }
+    else _mcalPop = !_mcalPop;
+    renderWeek();
+    viewEl.querySelector("#mcal-toggle")?.focus({ preventScroll: true });
+  });
+  const box = viewEl.querySelector("#mcal");
+  if (!box) return;
+  const draw = (focus) => { box.innerHTML = miniCal(days); box.querySelector(focus)?.focus({ preventScroll: true }); };
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.mstep) {
+      const [y, m] = _mcalYm.split("-").map(Number);
+      const n = Number(b.dataset.mstep) * (_mcalMonths ? 12 : 1);
+      _mcalYm = new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+      draw(`[data-mstep="${b.dataset.mstep}"]`);
+    } else if (b.dataset.mym) { _mcalYm = b.dataset.mym; _mcalMonths = false; draw("[data-mtitle]"); }
+    else if (b.dataset.mday) goToDay(b.dataset.mday);
+    else { _mcalMonths = !_mcalMonths; draw("[data-mtitle]"); }
+  });
+}
+
+// Affiche la semaine qui contient ce jour (et ce jour-là sur téléphone).
+function goToDay(key) {
+  const diff = Math.round((Date.parse(key) - Date.parse(weekDays(0)[0].key)) / 864e5);
+  const before = weekOffset;
+  weekOffset = Math.floor(diff / 7);
+  weekDay = diff - weekOffset * 7;
+  _mcalYm = key.slice(0, 7); _mcalFor = weekOffset;
+  if (!mcalDocked()) _mcalPop = false;
+  const draw = () => { renderWeek(); viewEl.querySelector(`[data-mday="${key}"]`)?.focus({ preventScroll: true }); };
+  if (weekOffset === before) draw();
+  else vt("week", draw, weekOffset > before ? 1 : -1);
 }
 
 function wireWeekNav() {
@@ -1577,9 +1661,10 @@ function renderWeek() {
         <span><b>${conflicts.length} conflit${conflicts.length > 1 ? "s" : ""} à vérifier</b> cette semaine — deux créneaux se chevauchent.</span>
         <span class="wk-alert-go">Voir&nbsp;›</span></button>`
     : "";
-  viewEl.innerHTML = `<div class="wk">${bar}${guest ? guestBanner() : ""}${alert}${weekTools(days)}${weekPills(days, sel, perDay.map((l, i) => [...l, ...bgDay[i]]))}${weekGrid(days, perDay, sel, bgDay, spend)}</div>`;
+  viewEl.innerHTML = `<div class="wk">${bar}${guest ? guestBanner() : ""}${alert}${weekTools(days)}<div class="wk-row">${mcalShown() ? `<aside class="mcal" id="mcal" aria-label="Calendrier du mois">${miniCal(days)}</aside>` : ""}<div class="wk-main">${weekPills(days, sel, perDay.map((l, i) => [...l, ...bgDay[i]]))}${weekGrid(days, perDay, sel, bgDay, spend)}</div></div></div>`;
 
   wireWeekNav();
+  wireMiniCal(days);
   viewEl.querySelector("#toggle-hidden")?.addEventListener("click", () => { showHidden = !showHidden; renderWeek(); });
   viewEl.querySelector("#toggle-sg")?.addEventListener("click", () => { sgOn = !sgOn; renderWeek(); });
   viewEl.querySelector("#wk-alert")?.addEventListener("click", () => {
@@ -2228,7 +2313,7 @@ function weekGrid(days, perDay, sel, bgDay = days.map(() => []), spend = null) {
   const head = `<div class="cal-corner"></div>` + days.map((d, i) => {
     const t = d.key === todayK, we = dow(d.key) === 0 || dow(d.key) === 6;
     const hide = mobile && i !== sel ? " is-hiddenM" : "";
-    return `<div class="cal-colh${t ? " is-today" : ""}${we ? " we" : ""}${hide}">
+    return `<div class="cal-colh${t ? " is-today" : ""}${!mobile && weekDay === i ? " is-picked" : ""}${we ? " we" : ""}${hide}">
       <div class="cd">${wd(d.date)}</div><div class="cn num">${fmtDayNum.format(d.date)}</div>${modeBadge(d.key, { compact: true })}${trainChip(trainingForDay(d.key))}${fl ? flChip(d.key, fl, pendingSet) : ""}${spendChip(d.key, spend)}</div>`;
   }).join("");
 
@@ -4361,7 +4446,7 @@ let _swipeNav = false;
     g = null;
     if (e.touches.length !== 1 || document.getElementById("sheet-ov")) return;
     const t = e.target;
-    if (!(t instanceof Element) || t.closest("input, textarea, select, .ev.src-perso") || hScroll(t)) return;
+    if (!(t instanceof Element) || t.closest("input, textarea, select, .ev.src-perso, .mcal") || hScroll(t)) return;
     g = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now(), on: false, dx: 0 };
   }, { passive: true });
   viewEl.addEventListener("touchmove", (e) => {

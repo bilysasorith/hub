@@ -519,8 +519,8 @@ main { padding-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); 
   .wk-stats, .wk-spacer { display: none; }
   .wk-legend { order: 2; }
   .wk-bar { gap: 10px; }
-  .wk-seg { flex: 1; }
-  .wk-seg-now { flex: 1; }
+  .wk-seg { flex: 1 1 210px; }
+  .wk-seg-now { flex: 1; white-space: nowrap; }
   .cal-head { grid-template-columns: var(--axisW) 1fr; }
   .cal-body { grid-template-columns: var(--axisW) 1fr; }
   .cal-colh.is-hiddenM, .cal-col.is-hiddenM { display: none; }
@@ -534,6 +534,40 @@ main { padding-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); 
 .card-now.src-ef    { --accent: var(--ev-ef); }
 .card-now.src-gc    { --accent: var(--ev-gc); }
 .card-now[data-ev]  { cursor: pointer; }
+
+/* Mini-calendrier de la vue Semaine */
+.wk-cal-btn { flex: none; width: 42px; height: 42px; border-radius: 12px; }
+.wk-cal-btn.is-on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.wk-cal-btn svg { width: 19px; height: 19px; }
+.wk-tools + .wk-row { margin-top: 12px; }
+.wk-main { min-width: 0; }
+.mcal { max-width: 360px; margin: 0 auto 14px; padding: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.mc-head { display: flex; align-items: center; margin-bottom: 6px; }
+.mc-title { flex: 1; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 8px; border-radius: 9px; font-weight: 600; font-size: 15px; color: var(--fg); text-align: left; }
+.mc-title svg { width: 18px; height: 18px; color: var(--muted); transition: transform .15s; }
+.mc-title[aria-expanded="true"] svg { transform: rotate(180deg); }
+.mc-ic { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px; color: var(--muted); }
+.mc-ic svg { width: 18px; height: 18px; }
+.mc-title:hover, .mc-ic:hover { color: var(--fg); background: var(--surface-2); }
+.mc-w { display: grid; grid-template-columns: repeat(7, 1fr); border-radius: 10px; margin-top: 2px; }
+.mc-w.is-on { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.mc-dow span { padding: 4px 0; text-align: center; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mc-d { justify-self: center; width: 100%; max-width: 40px; height: 40px; border-radius: 99px; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--fg); }
+.mc-d.is-out { color: var(--muted); }
+.mc-d:hover, .mc-m:hover { background: var(--surface-2); }
+.mc-d.is-sel, .mc-m.is-sel { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.mc-d.is-today, .mc-m.is-today { color: #fff; font-weight: 700; background: var(--accent-fill); }
+.mc-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.mc-m { height: 44px; border-radius: 10px; font-size: 13.5px; font-weight: 600; color: var(--fg); }
+.cal-colh.is-picked .cn { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+@media (min-width: 1100px) {
+  .app:has(.mcal) { max-width: 1420px; }
+  .wk-row:has(> .mcal) { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .mcal { position: sticky; top: calc(76px + env(safe-area-inset-top, 0px)); margin: 0; padding: 10px; }
+  .mc-title { padding: 0 4px 0 8px; font-size: 14px; white-space: nowrap; }
+  .mc-ic { width: 30px; }
+  .mc-d { height: 30px; max-width: 30px; font-size: 13px; }
+}
 
 /* Outils de semaine : voir/masquer les cours ignorés */
 .wk-tools { display: flex; justify-content: flex-end; margin-top: 10px; }
