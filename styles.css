@@ -1431,6 +1431,21 @@ html.is-ev-resizing, html.is-ev-resizing * { cursor: ns-resize !important; }
 .fin-total .v { flex: 1 0 100%; font-family: var(--f-display); font-weight: 700; font-size: 44px; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .fin-total .d { color: var(--muted); font-size: 14px; }
 .fin-total .d b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-chart { flex: 1 0 100%; min-width: 0; margin-top: 10px; }
+.fin-read { font-size: 14px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.fin-read span { color: var(--muted); }
+.fin-cap { flex: 1 0 100%; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+.fin-cols { display: flex; margin-top: 10px; }
+.fin-col { flex: 1 1 0; min-width: 0; padding: 0; color: var(--muted); }
+.fin-col .p { position: relative; display: block; height: 120px; }
+.fin-col .p::after { content: ""; position: absolute; inset: auto 0 var(--zero); height: 1px; background: var(--line); }
+.fin-col i { position: absolute; left: 50%; width: min(24px, 100% - 6px); min-height: 2px; transform: translateX(-50%); border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 45%, var(--surface)); transition: background .15s; }
+.fin-col i.is-neg { border-radius: 0 0 4px 4px; }
+.fin-col:hover i { background: color-mix(in srgb, var(--accent) 70%, var(--surface)); }
+.fin-col.is-on i { background: var(--accent); }
+.fin-col .m { display: block; padding: 6px 0 4px; font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; }
+@media (max-width: 480px) { .fin-col .m { font-size: 12px; } .fin-col .m span { display: none; } } /* téléphone : initiale du mois */
+.fin-col.is-on .m { color: var(--fg); font-weight: 700; }
 .fin-sum { display: grid; gap: 14px; }
 .fin-l { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: baseline; }
 .fin-l .k { color: var(--muted); font-size: 14px; font-weight: 600; }

@@ -5,7 +5,7 @@ import { cheatStats } from "./lib/cheat-stats.js";
 import { moveRange, resizeEnd } from "./lib/drag-math.js";
 import { validateRequest, conflictsWith, loadGuest, rememberRequest } from "./lib/booking.js";
 import { SUIVI_RAW, CHECK_FROM, ALERT_AT, parseSuivi, minutesByDay, monthTotal, pendingDays, hm as hmFl, parseDuration } from "./lib/freelance.js";
-import { classify, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney } from "./lib/finance.js";
+import { classify, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals } from "./lib/finance.js";
 
 const SUPABASE_VERSION = "2.47.10";
 const cfg = window.HUB_CONFIG || {};
@@ -4064,6 +4064,27 @@ const finBank = (bank) => /bourso/i.test(bank) ? { name: "BoursoBank", ab: "B", 
 const finBadge = (bank) => { const b = finBank(bank); return `<span class="fin-bk ${b.cls}" aria-hidden="true">${esc(b.ab)}</span>`; };
 const finAccountName = (a) => a ? `${finBank(a.bank).name} · ${a.name}${a.iban_last4 ? ` ··${a.iban_last4}` : ""}` : "Compte";
 
+// Graphique « argent possédé en fin de mois ». Toucher une barre ouvre le mois.
+function finChart(r, total, month, today) {
+  if (r?.state !== "ok") return `<p class="fin-cap">${r?.state === "error" ? "Historique indisponible." : "Calcul de l'historique…"}</p>`;
+  const pts = monthlyTotals(total, _fin.accounts, classify(r.txs, _fin.marks, _fin.rules), today);
+  if (pts.length < 2) return `<p class="fin-cap">Le graphique par mois apparaîtra dès qu'il y aura assez d'historique.</p>`;
+  const hi = Math.max(0, ...pts.map((p) => p.cents)), lo = Math.min(0, ...pts.map((p) => p.cents)), span = hi - lo || 1;
+  const pct = (n) => (n / span * 100).toFixed(2) + "%";
+  const cur = today.slice(0, 7), name = (ym) => cap(fmtMonthY.format(new Date(ym + "-01T00:00:00Z")));
+  const i = pts.findIndex((p) => p.month === month), p = pts[i], diff = i > 0 ? p.cents - pts[i - 1].cents : null;
+  const read = p ? `<b>${name(p.month)}</b> : ${fmtMoney(p.cents)}${diff == null ? "" : ` <span>(${diff > 0 ? "+" : ""}${fmtMoney(diff)} en un mois)</span>`}` : `<b>${name(month)}</b> : pas d'historique`;
+  const bars = pts.map((q) => {
+    const label = `${name(q.month)}${q.month === cur ? " (aujourd'hui)" : ""} : ${fmtMoney(q.cents)}`;
+    return `<button type="button" class="fin-col${q.month === month ? " is-on" : ""}" data-fin-go="${q.month}" title="${label}" aria-label="${label}"${q.month === month ? ' aria-current="true"' : ""}>
+      <span class="p"><i class="${q.cents < 0 ? "is-neg" : ""}" style="bottom:${pct(Math.min(q.cents, 0) - lo)};height:${pct(Math.abs(q.cents))}"></i></span>
+      <span class="m">${cap(fmtMonShort(q.month + "-01")).replace(/\.$/, "").replace(/^(.)(.*)$/, "$1<span>$2</span>")}</span></button>`;
+  }).join("");
+  return `<div class="fin-chart"><p class="fin-read" role="status">${read}</p>
+    <div class="fin-cols" role="group" aria-label="Argent possédé à la fin de chaque mois" style="--zero:${pct(-lo)}">${bars}</div>
+    <p class="fin-cap">Argent à la fin de chaque mois, recalculé depuis tes opérations.</p></div>`;
+}
+
 function renderFinance() {
   titleEl.textContent = "Finances";
   const { first, from, to } = finMonthRange();
@@ -4129,6 +4150,10 @@ function renderFinance() {
   // Total du moment (pas du mois affiché) : comptes en euros + épargne.
   const inAccounts = _fin.accounts.filter((a) => (a.currency || "EUR") === "EUR").reduce((n, a) => n + (a.balance_cents ?? 0), 0);
   const inSavings = saved.reduce((n, x) => n + x.cents, 0);
+  const today = dayKey(now());
+  const [ty, tm] = today.split("-").map(Number);
+  const past = finRange(new Date(Date.UTC(ty, tm - 12, 1)).toISOString().slice(0, 10), today); // 12 mois
+  const chart = finChart(past, inAccounts + inSavings, month, today);
   const savingsRow = ({ s, cents }) => `<button type="button" class="fin-row" data-sav="${s.id}"><span class="t">${esc(s.name)}</span><span class="a">${fmtMoney(cents)}</span></button>`;
   const bankOf = new Map(_fin.accounts.map((a) => [a.id, a.bank]));
   const tags = (t) => [bankOf.has(t.account_id) ? esc(finBank(bankOf.get(t.account_id)).name) : "", t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
@@ -4140,6 +4165,7 @@ function renderFinance() {
     <section class="card fin-total" aria-label="Argent total">
       <span class="k">Total aujourd'hui</span><strong class="v">${fmtMoney(inAccounts + inSavings)}</strong>
       ${saved.length ? `<span class="d">Comptes <b>${fmtMoney(inAccounts)}</b></span><span class="d">Épargne <b>${fmtMoney(inSavings)}</b></span>` : ""}
+      ${chart}
     </section>
     <div class="wk-seg"><button class="wk-seg-ic" data-fin-m="-1" aria-label="Mois précédent">${chev(-1)}</button>
       <button class="wk-seg-now${_finMonth === 0 ? " is-current" : ""}" data-fin-m="0">${monthName}</button>
@@ -4165,6 +4191,12 @@ function renderFinance() {
     const d = +b.dataset.finM;
     _finMonth = d ? Math.min(0, _finMonth + d) : 0;
     sfx("tick"); rerender();
+  }));
+  viewEl.querySelectorAll("[data-fin-go]").forEach((b) => b.addEventListener("click", () => {
+    const go = b.dataset.finGo, [y, m] = go.split("-").map(Number);
+    _finMonth = Math.min(0, (y - ty) * 12 + m - tm);
+    sfx("tick"); rerender();
+    viewEl.querySelector(`[data-fin-go="${go}"]`)?.focus({ preventScroll: true });
   }));
   viewEl.querySelector("#fin-add").addEventListener("click", openBankPicker);
   viewEl.querySelector("#sav-add").addEventListener("click", () => openSavings(null));
