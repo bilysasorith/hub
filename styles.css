@@ -1462,6 +1462,9 @@ html.is-ev-resizing, html.is-ev-resizing * { cursor: ns-resize !important; }
 .fin-ops { margin-top: 10px; max-height: 46vh; overflow-y: auto; }
 @media (min-width: 640px) { .fin-pie { grid-template-columns: 190px minmax(0, 1fr); } }
 .fin-l { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: baseline; }
+button.fin-l { width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.fin-l .k::after { content: " ›"; }
+button.fin-l:hover .k { color: var(--accent); }
 .fin-l .k { color: var(--muted); font-size: 14px; font-weight: 600; }
 .fin-l .v { font-family: var(--f-display); font-weight: 700; font-size: 26px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fin-bar { grid-column: 1 / -1; height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }

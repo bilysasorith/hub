@@ -4094,13 +4094,16 @@ function finPie(cats) {
     <section class="card fin-pie"><div class="fin-donut" aria-hidden="true"><svg viewBox="0 0 100 100">${arcs}</svg><span><small>Dépensé</small><b>${fmtMoney(total)}</b></span></div>
       <div class="fin-cats">${rows}</div></section>`;
 }
-function openCategory(c, monthName) {
+// Détail d'une catégorie, des entrées ou des sorties : { name, cents, ops }. Toucher une ligne ouvre l'opération.
+function openCategory(c, monthName, range) {
+  const ops = [...c.ops].sort((a, b) => Math.abs(b.amount_cents) - Math.abs(a.amount_cents));
   const ov = openSheet(`<h2 class="sheet-h">${c.name}</h2>
     <p class="sheet-sub">${monthName} · ${c.ops.length} opération${c.ops.length > 1 ? "s" : ""}</p>
     <p class="fin-big">${fmtMoney(c.cents)}</p>
-    <div class="fin-ops">${[...c.ops].sort((a, b) => a.amount_cents - b.amount_cents).map((t) => `<div class="fin-row"><span class="t">${esc(t.label)}<small>${fmtDayLabel.format(new Date(t.day + "T12:00:00Z"))}</small></span><span class="a">${fmtMoney(-t.amount_cents)}</span></div>`).join("")}</div>
+    <div class="fin-ops">${ops.map((t, i) => `<button type="button" class="fin-row" data-i="${i}"><span class="t">${esc(t.label)}<small>${fmtDayLabel.format(new Date(t.day + "T12:00:00Z"))}</small></span><span class="a">${fmtMoney(Math.abs(t.amount_cents))}</span></button>`).join("")}</div>
     <div class="sheet-actions"><button class="btn is-ghost" type="button" id="cat-close">Fermer</button></div>`);
   ov.querySelector("#cat-close").addEventListener("click", closeSheet);
+  ov.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => openOperation(range, ops[+b.dataset.i])));
 }
 
 // Graphique « argent possédé en fin de mois ». Toucher une barre ouvre le mois.
@@ -4158,8 +4161,13 @@ function renderFinance() {
   const { EUR, ...others } = monthSummary(all, month);
   const sum = EUR || { in: 0, out: 0, net: 0 };
   const max = Math.max(sum.in, sum.out, 1);
-  const line = (cls, k, cents, sign) => `<div class="fin-l ${cls}"><span class="k">${k}</span><span class="v">${sign}${fmtMoney(cents)}</span>
-    ${cls === "is-net" ? "" : `<span class="fin-bar" aria-hidden="true"><i style="width:${(cents / max * 100).toFixed(1)}%"></i></span>`}</div>`;
+  const flow = { "is-in": { name: "Entrées", cents: sum.in }, "is-out": { name: "Sorties", cents: sum.out } };
+  for (const [cls, f] of Object.entries(flow)) f.ops = list.filter((t) => t.counted && t.currency === "EUR" && t.amount_cents && t.amount_cents < 0 === (cls === "is-out"));
+  const line = (cls, k, cents, sign) => {
+    const tag = flow[cls]?.ops.length ? "button" : "div";
+    return `<${tag} class="fin-l ${cls}"${tag === "button" ? ` type="button" data-flow="${cls}"` : ""}><span class="k">${k}</span><span class="v">${sign}${fmtMoney(cents)}</span>
+    ${cls === "is-net" ? "" : `<span class="fin-bar" aria-hidden="true"><i style="width:${(cents / max * 100).toFixed(1)}%"></i></span>`}</${tag}>`;
+  };
   const chev = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M${d < 0 ? "15 6l-6 6 6 6" : "9 6l6 6-6 6"}"/></svg>`;
 
   // Une alerte par banque : accès expiré d'abord, sinon bientôt expiré.
@@ -4245,7 +4253,8 @@ function renderFinance() {
     _finMonth = d ? Math.min(0, _finMonth + d) : 0;
     sfx("tick"); rerender();
   }));
-  viewEl.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => openCategory(cats.find((c) => c.id === b.dataset.cat), monthName)));
+  viewEl.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => openCategory(cats.find((c) => c.id === b.dataset.cat), monthName, r)));
+  viewEl.querySelectorAll("[data-flow]").forEach((b) => b.addEventListener("click", () => openCategory(flow[b.dataset.flow], monthName, r)));
   viewEl.querySelectorAll("[data-fin-go]").forEach((b) => b.addEventListener("click", () => {
     const go = b.dataset.finGo, [y, m] = go.split("-").map(Number);
     _finMonth = Math.min(0, (y - ty) * 12 + m - tm);
