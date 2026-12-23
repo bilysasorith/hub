@@ -5,6 +5,7 @@ import { cheatStats } from "./lib/cheat-stats.js";
 import { moveRange, resizeEnd } from "./lib/drag-math.js";
 import { validateRequest, conflictsWith, loadGuest, rememberRequest } from "./lib/booking.js";
 import { SUIVI_RAW, CHECK_FROM, ALERT_AT, parseSuivi, minutesByDay, monthTotal, pendingDays, hm as hmFl, parseDuration } from "./lib/freelance.js";
+import { isWatched, lowBalance, lowText } from "./lib/low-balance.js";
 import { classify, ownNames, dropCardCopies, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals, debtKey, isDebtPayment, debtStatus } from "./lib/finance.js";
 import { spendByCategory } from "./lib/categories.js";
 
@@ -1101,7 +1102,7 @@ function ctxCard(evs, key, N, signed) {
   const trainRow = trainLine(trainingForDay(key), key, signed);
   const cheatRow = (signed ? cheatLine() : "") + (signed ? pushLine() : "");
   const bookRow = signed ? bookingLine() : "";
-  const flRow = signed ? freelanceLine() : "";
+  const flRow = signed ? lowLine() + freelanceLine() : "";
   const stat = (icn, v, l) => `<span class="ctx-stat">${ico(icn)}<b${typeof v === "number" ? ` data-count="${v}"` : ""}>${v}</b> ${l}</span>`;
   // Pas de compteurs à zéro : sur une journée libre ils n'apprennent rien.
   // Le nombre de tâches n'est plus répété ici : la liste est juste à côté.
@@ -1257,6 +1258,7 @@ function renderToday() {
   viewEl.querySelector("[data-skip]")?.addEventListener("click", (e) => toggleTrainingSkip(e.currentTarget.dataset.skip));
   viewEl.querySelector("[data-cheat]")?.addEventListener("click", openCheatSheet);
   viewEl.querySelector("[data-freelance]")?.addEventListener("click", () => openFreelanceSheet());
+  viewEl.querySelectorAll("[data-low]").forEach((b) => b.addEventListener("click", () => document.querySelector('.tab[data-view="finance"]')?.click()));
   viewEl.querySelector("[data-push]")?.addEventListener("click", enablePush);
   viewEl.querySelector("[data-bookings]")?.addEventListener("click", () => openBookingsSheet());
   viewEl.querySelector("#go-signin")?.addEventListener("click", () => document.querySelector('.tab[data-view="tasks"]')?.click());
@@ -3971,6 +3973,14 @@ let _finMonth = 0;       // 0 = mois en cours, -1 = mois précédent…
 let _finBusy = false;    // synchro manuelle en cours
 const FIN_PAD = 3;       // jours lus en plus de chaque côté : un virement interne peut chevaucher
 
+// Alertes « solde bas » du compte surveillé, maintenant ou dans les deux semaines.
+function lowAlerts() {
+  const today = dayKey(now()), r = finRange(addDays(today, -75), today);
+  if (r?.state !== "ok") return [];
+  return _fin.accounts.filter(isWatched).map((a) => lowBalance(a.balance_cents, r.txs.filter((t) => t.account_id === a.id), today)).filter(Boolean).map(lowText);
+}
+const lowLine = () => lowAlerts().map((l) => `<div class="ctx-row"><button class="ctx-cheat ctx-fl is-alert" data-low>${ico("i-alert")}<span><b>${esc(l.title)}</b> · ${esc(l.body)}</span></button></div>`).join("");
+
 // État d'une période : { state: "loading" | "ok" | "error", txs, stale }. Lance le chargement si besoin.
 function finRange(from, to) {
   const uid = _store?.session?.user?.id;
@@ -4022,7 +4032,7 @@ async function loadFinance(fin, r, from, to) {
     console.warn("[Hub] finances", e?.message || e);
     if (r.state !== "ok") r.state = "error"; // sinon on garde les derniers chiffres affichés
   } finally { r.busy = false; }
-  if (current === "finance" || current === "week") rerender();
+  if (current === "finance" || current === "week" || current === "today") rerender();
 }
 function staleFinance() {
   for (const r of _fin.ranges.values()) { r.stale = true; if (r.state === "error") r.state = "loading"; }
@@ -4163,6 +4173,8 @@ function renderFinance() {
     <span>${w === "expired" ? `L'accès à <b>${esc(bank)}</b> a expiré : les nouvelles opérations n'arrivent plus.` : `L'accès à <b>${esc(bank)}</b> expire le ${fmtRange.format(new Date(until)).replace(/\.$/, "")}.`}</span>
     <button class="btn" type="button" data-bank="${esc(bank)}">Reconnecter</button></div>`).join("");
 
+  const lowHtml = lowAlerts().map((l) => `<div class="fin-warn" role="status">${ico("i-alert")}<span><b>${esc(l.title)}</b><br>${esc(l.body)}</span></div>`).join("");
+
   const lastSync = _fin.accounts.map((a) => a.last_sync_at).filter(Boolean).sort().pop();
   const syncLabel = !lastSync ? "première synchro en cours"
     : `synchro ${dayKey(new Date(lastSync)) === dayKey(now()) ? "" : `${fmtRange.format(new Date(lastSync))} `}${fmtTime.format(new Date(lastSync))}`;
@@ -4198,6 +4210,7 @@ function renderFinance() {
     <span class="a${t.counted && t.amount_cents > 0 ? " is-in" : ""}">${finSigned(t)}</span></button>`;
 
   viewEl.innerHTML = `
+    ${lowHtml}
     <section class="card fin-total" aria-label="Argent total">
       <span class="k">Total aujourd'hui</span><strong class="v">${fmtMoney(inAccounts + inSavings)}</strong>
       ${saved.length ? `<span class="d">Comptes <b>${fmtMoney(inAccounts)}</b></span><span class="d">Épargne <b>${fmtMoney(inSavings)}</b></span>` : ""}
@@ -4700,6 +4713,11 @@ rerender();
 if (location.hash === "#freelance") {
   history.replaceState(null, "", location.pathname + location.search);
   getStore().then(() => openFreelanceSheet());
+}
+// Ouverte depuis la notif « solde bas » (./#finance).
+if (location.hash === "#finance") {
+  history.replaceState(null, "", location.pathname + location.search);
+  document.querySelector('.tab[data-view="finance"]')?.click();
 }
 // Retour de la banque (./#bank=ok|none|ko).
 if (location.hash.startsWith("#bank=")) {

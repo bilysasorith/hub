@@ -6,10 +6,13 @@
 //   POST /bank/sync                → synchro manuelle ou automatique  (propriétaire, ou pg_cron)
 //
 // Secrets : EB_PRIVATE_KEY (contenu du .pem), EB_APP_ID (nom du .pem sans l'extension),
-//           FREELANCE_EMAIL (ton e-mail de connexion au Hub).
+//           FREELANCE_EMAIL (ton e-mail de connexion au Hub), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY.
+// Après chaque synchro : notif si le solde du compte surveillé est bas ou va l'être.
 // Les journaux ne contiennent jamais de libellé, de montant ni d'IBAN.
+import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { fallbackFrom, mapAccounts, mapTransactions, pickBalance, syncFrom } from "../_shared/bank.js";
+import { isWatched, lowBalance, lowKey, lowText } from "../_shared/low-balance.js";
 
 const EB = "https://api.enablebanking.com";
 const HUB = "https://bilysasorith.github.io/hub/";
@@ -177,6 +180,36 @@ async function syncAccount(jwt: string, acc: Json) {
   }).eq("id", acc.id));
 }
 
+// ---------- Notif « solde bas » ----------
+async function alertLow(userId: string) {
+  const today = parisDay();
+  const accounts = (must(await db.from("bank_accounts").select("id,bank,iban_last4,balance_cents,currency,last_error").eq("user_id", userId)) as Json[])
+    .filter((a) => isWatched(a) && !a.last_error); // synchro ratée : le solde n'est plus sûr
+  for (const a of accounts) {
+    const txs = must(await db.from("bank_transactions").select("day,amount_cents,currency,label").eq("account_id", a.id)
+      .gte("day", new Date(Date.now() - 75 * DAY).toISOString().slice(0, 10)).order("day", { ascending: false }).limit(1000)) as Json[];
+    const low = lowBalance(a.balance_cents, txs, today);
+    if (!low) continue;
+    const mark = { user_id: userId, event_uid: `${lowKey(low)}|${a.id}` };
+    if ((must(await db.from("push_sent").select("event_uid").match(mark)) as Json[]).length) continue;
+    const subs = must(await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("user_id", userId)) as Json[];
+    webpush.setVapidDetails(HUB, env("VAPID_PUBLIC_KEY"), env("VAPID_PRIVATE_KEY"));
+    const payload = JSON.stringify({ ...lowText(low), url: "./#finance", tag: "low-balance" });
+    let sent = 0;
+    for (const s of subs) {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 12 * 3600, urgency: "high" });
+        sent++;
+      } catch (e) {
+        const code = (e as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+        else console.error("push", code);
+      }
+    }
+    if (sent) must(await db.from("push_sent").upsert(mark)); // rien d'envoyé : on réessaie à la prochaine synchro
+  }
+}
+
 // Renvoie null si le budget du jour est atteint.
 async function sync(userId: string, trigger: "auto" | "manual" | "connect", sessionId?: string) {
   let q = db.from("bank_accounts").select("id,uid,currency,bank_connections(valid_until)").eq("user_id", userId);
@@ -204,6 +237,7 @@ async function sync(userId: string, trigger: "auto" | "manual" | "connect", sess
   }));
   const errors = results.filter((r) => !r).length;
   await db.from("bank_sync_runs").update({ finished_at: new Date().toISOString(), ok: !errors }).eq("id", run);
+  await alertLow(userId).catch((e) => logError("alerte solde", e)); // ne doit jamais faire échouer la synchro
   return { ok: !errors, errors };
 }
 
