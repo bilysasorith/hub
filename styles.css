@@ -2,7 +2,7 @@
    coup d'œil rapide, souvent en extérieur. Variante claire fournie pour parité. */
 :root {
   --bg: #0D1013;
-  --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #7b8591; /* catégories de dépenses */
+  --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263; --cat-9: #7b8591; /* catégories de dépenses */
   --surface: #161B20;
   --surface-2: #212830;
   --sheet: #1C2229;
@@ -40,7 +40,7 @@
    OU quand l'utilisateur force le clair via le bouton (data-theme="light"). */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #8a939e; --bg: #F1F3F5; --surface: #FFFFFF; --surface-2: #E8ECF0; --sheet: #FFFFFF; --line: #D4DAE0;
+    --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647; --cat-9: #8a939e; --bg: #F1F3F5; --surface: #FFFFFF; --surface-2: #E8ECF0; --sheet: #FFFFFF; --line: #D4DAE0;
     --fg: #11161B; --muted: #5C6772; --accent: #1F5BD8; --on-accent: #FFFFFF;
     --ok: #1C8C55; --on-ok: #FFFFFF; --warn: #A26A00; --danger: #C0392B; --ev-train: #C65A12; --ev-exam: #D11A2A;
     --shadow: 0 8px 24px rgba(20,30,40,.14); --shadow-sm: 0 2px 8px rgba(20,30,40,.10);
@@ -48,7 +48,7 @@
   }
 }
 :root[data-theme="light"] {
-  --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #8a939e; --bg: #F1F3F5; --surface: #FFFFFF; --surface-2: #E8ECF0; --sheet: #FFFFFF; --line: #D4DAE0;
+  --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647; --cat-9: #8a939e; --bg: #F1F3F5; --surface: #FFFFFF; --surface-2: #E8ECF0; --sheet: #FFFFFF; --line: #D4DAE0;
   --fg: #11161B; --muted: #5C6772; --accent: #1F5BD8; --on-accent: #FFFFFF;
   --ok: #1C8C55; --on-ok: #FFFFFF; --warn: #A26A00; --danger: #C0392B; --ev-train: #C65A12; --ev-exam: #D11A2A;
   --shadow: 0 8px 24px rgba(20,30,40,.14); --shadow-sm: 0 2px 8px rgba(20,30,40,.10);
@@ -1455,7 +1455,7 @@ html.is-ev-resizing, html.is-ev-resizing * { cursor: ns-resize !important; }
 .fin-donut > span { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
 .fin-donut small { color: var(--muted); font-size: 12.5px; }
 .fin-donut b { font-family: var(--f-display); font-size: 24px; line-height: 1.1; }
-.fin-pie .c1 { --c: var(--cat-1); } .fin-pie .c2 { --c: var(--cat-2); } .fin-pie .c3 { --c: var(--cat-3); } .fin-pie .c4 { --c: var(--cat-4); } .fin-pie .c5 { --c: var(--cat-5); } .fin-pie .c6 { --c: var(--cat-6); } .fin-pie .c7 { --c: var(--cat-7); } .fin-pie .c8 { --c: var(--cat-8); }
+.fin-pie .c1 { --c: var(--cat-1); } .fin-pie .c2 { --c: var(--cat-2); } .fin-pie .c3 { --c: var(--cat-3); } .fin-pie .c4 { --c: var(--cat-4); } .fin-pie .c5 { --c: var(--cat-5); } .fin-pie .c6 { --c: var(--cat-6); } .fin-pie .c7 { --c: var(--cat-7); } .fin-pie .c8 { --c: var(--cat-8); } .fin-pie .c9 { --c: var(--cat-9); }
 .fin-dot { flex: none; width: 12px; height: 12px; border-radius: 4px; background: var(--c); }
 .fin-row .pc { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fin-cats .a { min-width: 76px; text-align: right; }
