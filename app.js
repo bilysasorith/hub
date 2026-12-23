@@ -5,7 +5,7 @@ import { cheatStats } from "./lib/cheat-stats.js";
 import { moveRange, resizeEnd } from "./lib/drag-math.js";
 import { validateRequest, conflictsWith, loadGuest, rememberRequest } from "./lib/booking.js";
 import { SUIVI_RAW, CHECK_FROM, ALERT_AT, parseSuivi, minutesByDay, monthTotal, pendingDays, hm as hmFl, parseDuration } from "./lib/freelance.js";
-import { classify, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals, debtKey, isDebtPayment, debtStatus } from "./lib/finance.js";
+import { classify, dropCardCopies, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals, debtKey, isDebtPayment, debtStatus } from "./lib/finance.js";
 import { spendByCategory } from "./lib/categories.js";
 
 const SUPABASE_VERSION = "2.47.10";
@@ -3994,7 +3994,7 @@ async function loadFinance(fin, r, from, to) {
         const page = await get(filter(store.sb.from("bank_transactions").select("account_id,tx_key,day,booked_on,amount_cents,currency,label,memo,pending"))
           .order("day", { ascending: false }).order("account_id").order("tx_key").range(i, i + 999));
         out.push(...page);
-        if (page.length < 1000) return out;
+        if (page.length < 1000) return dropCardCopies(out);
       }
     };
     // Les livrets bougent avec tous les virements depuis leur saisie, pas seulement ceux du mois affiché.
