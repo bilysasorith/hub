@@ -41,6 +41,8 @@ create table if not exists public.bank_transactions (
   pending boolean not null default false,
   primary key (account_id, tx_key)
 );
+-- Motif écrit dans le virement : sert à reconnaître les versements vers un livret.
+alter table public.bank_transactions add column if not exists memo text not null default '';
 create index if not exists bank_transactions_user_day on public.bank_transactions (user_id, day);
 
 -- Choix « compter / ne pas compter ». Pas de clé étrangère vers l'opération : le choix survit
@@ -136,11 +138,11 @@ begin
   select coalesce(jsonb_agg(to_jsonb(t)), '[]') into v_before from public.bank_transactions t where t.account_id = p_account;
 
   delete from public.bank_transactions where account_id = p_account and (pending or (v_booked and booked_on >= p_from));
-  insert into public.bank_transactions (user_id, account_id, tx_key, booked_on, day, amount_cents, currency, label, pending)
-  select v_user, p_account, r.tx_key, r.booked_on, r.day, r.amount_cents, r.currency, r.label, r.pending
-  from jsonb_to_recordset(p_rows) as r(tx_key text, booked_on date, day date, amount_cents bigint, currency text, label text, pending boolean)
+  insert into public.bank_transactions (user_id, account_id, tx_key, booked_on, day, amount_cents, currency, label, memo, pending)
+  select v_user, p_account, r.tx_key, r.booked_on, r.day, r.amount_cents, r.currency, r.label, coalesce(r.memo, ''), r.pending
+  from jsonb_to_recordset(p_rows) as r(tx_key text, booked_on date, day date, amount_cents bigint, currency text, label text, memo text, pending boolean)
   on conflict (account_id, tx_key) do update set
-    booked_on = excluded.booked_on, day = excluded.day, pending = excluded.pending;
+    booked_on = excluded.booked_on, day = excluded.day, memo = excluded.memo, pending = excluded.pending;
   get diagnostics v_n = row_count;
 
   with old as (

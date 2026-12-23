@@ -34,13 +34,13 @@ export async function mapTransactions(list, today) {
     const currency = t.transaction_amount?.currency || "EUR";
     const booked_on = t.booking_date || t.value_date || t.transaction_date || today;
     const day = t.transaction_date || booked_on;
-    const label = (clean(debit ? t.creditor?.name : t.debtor?.name)
-      || clean((t.remittance_information || []).join(" ")) || "Opération sans libellé").slice(0, 300);
+    const memo = clean((t.remittance_information || []).join(" ")).slice(0, 300); // motif du virement
+    const label = (clean(debit ? t.creditor?.name : t.debtor?.name) || memo || "Opération sans libellé").slice(0, 300);
     // Deux achats identiques le même jour sont deux opérations : le rang les distingue.
     const base = [booked_on, amount_cents, currency, label].join("|");
     const rank = (seen.get(base) || 0) + 1;
     seen.set(base, rank);
-    rows.push({ tx_key: await sha256(`${base}|${rank}`), booked_on, day, amount_cents, currency, label, pending: PENDING.has(t.status) });
+    rows.push({ tx_key: await sha256(`${base}|${rank}`), booked_on, day, amount_cents, currency, label, memo, pending: PENDING.has(t.status) });
   }
   return rows;
 }

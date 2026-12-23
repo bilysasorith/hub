@@ -1482,6 +1482,9 @@ html.is-ev-resizing, html.is-ev-resizing * { cursor: ns-resize !important; }
 .fin-row .a { font-family: var(--f-mono); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .fin-row .a.is-in { color: var(--ok); }
 .fin-row.is-off .a, .fin-row.is-off .t { color: var(--muted); }
+.fin-debt { flex-wrap: wrap; row-gap: 8px; }
+.fin-debt .fin-bar { flex: 1 0 100%; --c: var(--accent); }
+.fin-debt small { flex: 1 0 100%; color: var(--muted); font-size: 12.5px; }
 button.fin-row { cursor: pointer; }
 button.fin-row:hover .t { color: var(--accent); }
 .fin-actions { display: flex; flex-wrap: wrap; gap: 10px; }

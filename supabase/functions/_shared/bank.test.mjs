@@ -96,3 +96,8 @@ test("période refusée par la banque : date de repli", () => {
   assert.equal(fallbackFrom(TODAY, "2026-09-24", "Wrong transactions period requested"), "2026-10-24"); // sans nombre : 60 jours
   assert.equal(fallbackFrom(TODAY, "2026-11-01", "Wrong transactions period requested"), "2026-11-23"); // déjà sous 60 : 30 jours
 });
+
+test("le motif est gardé à côté du nom du bénéficiaire", async () => {
+  const [r] = await mapTransactions([tx({ credit_debit_indicator: "DBIT", creditor: { name: "M Dupont" }, remittance_information: ["Livret  A"] })], TODAY);
+  assert.deepEqual([r.label, r.memo], ["M Dupont", "Livret A"]);
+});
