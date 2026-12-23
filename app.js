@@ -4121,6 +4121,9 @@ function renderFinance() {
   list.forEach((t) => { if (!byDay.has(t.day)) byDay.set(t.day, []); byDay.get(t.day).push(t); });
   const recent = classify(_fin.recent, _fin.marks, _fin.rules);
   const saved = _fin.savings.map((s) => ({ s, cents: savingsBalance(s, recent) }));
+  // Total du moment (pas du mois affiché) : comptes en euros + épargne.
+  const inAccounts = _fin.accounts.filter((a) => (a.currency || "EUR") === "EUR").reduce((n, a) => n + (a.balance_cents ?? 0), 0);
+  const inSavings = saved.reduce((n, x) => n + x.cents, 0);
   const savingsRow = ({ s, cents }) => `<button type="button" class="fin-row" data-sav="${s.id}"><span class="t">${esc(s.name)}</span><span class="a">${fmtMoney(cents)}</span></button>`;
   const tags = (t) => [t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
   const opRow = (t) => `<button type="button" class="fin-row${t.counted ? "" : " is-off"}" data-op="${all.indexOf(t)}">
@@ -4128,6 +4131,10 @@ function renderFinance() {
     <span class="a${t.counted && t.amount_cents > 0 ? " is-in" : ""}">${finSigned(t)}</span></button>`;
 
   viewEl.innerHTML = `
+    <section class="card fin-total" aria-label="Argent total">
+      <span class="k">Total aujourd'hui</span><strong class="v">${fmtMoney(inAccounts + inSavings)}</strong>
+      ${saved.length ? `<span class="d">Comptes <b>${fmtMoney(inAccounts)}</b></span><span class="d">Épargne <b>${fmtMoney(inSavings)}</b></span>` : ""}
+    </section>
     <div class="wk-seg"><button class="wk-seg-ic" data-fin-m="-1" aria-label="Mois précédent">${chev(-1)}</button>
       <button class="wk-seg-now${_finMonth === 0 ? " is-current" : ""}" data-fin-m="0">${monthName}</button>
       <button class="wk-seg-ic" data-fin-m="1" aria-label="Mois suivant"${_finMonth >= 0 ? " disabled" : ""}>${chev(1)}</button></div>
@@ -4141,7 +4148,7 @@ function renderFinance() {
     <div class="fin-actions">
       <button class="btn is-ghost" type="button" id="fin-add">${ico("i-plus", "")}Connecter une banque</button>
       <button class="btn is-ghost" type="button" id="fin-sync"${_finBusy ? " disabled" : ""}>${ico("i-repeat", "")}${_finBusy ? "Synchro…" : "Synchroniser"}</button></div>
-    <p class="section-label">Épargne${saved.length ? ` · ${fmtMoney(saved.reduce((n, x) => n + x.cents, 0))}` : ""}</p>
+    <p class="section-label">Épargne${saved.length ? ` · ${fmtMoney(inSavings)}` : ""}</p>
     <section class="card fin-list">${saved.map(savingsRow).join("") || `<p class="fin-hint">Les banques ne transmettent pas les livrets. Ajoute-les ici pour suivre ton épargne.</p>`}</section>
     <div class="fin-actions"><button class="btn is-ghost" type="button" id="sav-add">${ico("i-plus", "")}Ajouter un livret</button></div>
     ${byDay.size ? [...byDay].map(([day, ops]) => `<p class="section-label fin-day">${fmtDayLabel.format(new Date(day + "T12:00:00Z"))}</p>
