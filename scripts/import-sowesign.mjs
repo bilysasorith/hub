@@ -1,8 +1,8 @@
 // Importe l'émargement SoWeSign (signé / absent) des 30 derniers jours dans Supabase, en PRIVÉ.
 //
 // Variables d'env :
-//   SOWESIGN_INSTITUTION  — code établissement, 4 chiffres (variable GitHub, pas secret)
-//   SOWESIGN_ID           — identifiant étudiant, 8 chiffres (variable GitHub, pas secret)
+//   SOWESIGN_INSTITUTION  — code établissement, 4 chiffres (secret GitHub)
+//   SOWESIGN_ID           — identifiant étudiant, 8 chiffres (secret GitHub)
 //   SOWESIGN_PIN          — code PIN, 4 chiffres (secret GitHub SOWESIGN_CODE)
 //   SUPABASE_URL          — URL du projet [public]
 //   SUPABASE_SERVICE_KEY  — clé service_role
@@ -10,6 +10,8 @@
 //
 // Sans SUPABASE_SERVICE_KEY (ou avec DRY_RUN=1) : affiche un résumé, n'écrit rien.
 // Si SoWeSign exige un captcha, la connexion échoue : on s'arrête, on ne tente pas de le contourner.
+
+import { request } from "./net.mjs";
 
 const API = "https://app.sowesign.com/api";
 // On ne garde que les chiffres : espaces ou tirets sont tolérés.
@@ -33,12 +35,12 @@ if (bad.length) {
 }
 
 async function login() {
-  const res = await fetch(`${API}/portal/authentication/token`, {
+  const res = await request(`${API}/portal/authentication/token`, {
     method: "POST",
     headers: { Authorization: `JBAuth ${Buffer.from(CODE).toString("base64")}`, "X-Origin": "student" },
   });
   if (!res.ok) throw new Error(`connexion SoWeSign refusée (HTTP ${res.status}) — code changé ou captcha demandé ?`);
-  const body = await res.json();
+  const body = JSON.parse(res.text);
   if (!body?.token) throw new Error("connexion SoWeSign : pas de jeton dans la réponse.");
   return body;
 }
@@ -55,24 +57,24 @@ const ymd = (d) => d.toISOString().slice(0, 10);
 async function fetchCourses(token) {
   const to = new Date();
   const from = new Date(to.getTime() - 30 * 24 * 3600 * 1000);
-  const res = await fetch(`${API}/student-portal/courses?from=${ymd(from)}&to=${ymd(to)}`, {
+  const res = await request(`${API}/student-portal/courses?from=${ymd(from)}&to=${ymd(to)}`, {
     headers: { Authorization: `Bearer ${token}`, "Accept-Language": "fr" },
   });
   if (!res.ok) throw new Error(`historique SoWeSign : HTTP ${res.status}`);
-  const list = await res.json();
+  const list = JSON.parse(res.text);
   if (!Array.isArray(list)) throw new Error("historique SoWeSign : format inattendu.");
   return list;
 }
 
 async function supa(path, opts = {}) {
-  const res = await fetch(`${SUPA_URL}${path}`, {
+  const res = await request(`${SUPA_URL}${path}`, {
     ...opts,
     headers: {
       apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json",
       ...(opts.headers || {}),
     },
   });
-  if (!res.ok) throw new Error(`Supabase ${path} -> HTTP ${res.status} : ${await res.text()}`);
+  if (!res.ok) throw new Error(`Supabase ${path} -> HTTP ${res.status}`);
 }
 
 async function run() {
@@ -96,8 +98,7 @@ async function run() {
       updated_at: new Date().toISOString(),
     }));
 
-  const n = (s) => rows.filter((r) => r.status === s).length;
-  console.log(`[sowesign] ${rows.length} cours · ${n("present")} signés · ${n("absent")} absents`);
+  console.log(`[sowesign] ${rows.length} cours lus.`); // pas de présences ici : journaux publics
   if (DRY_RUN) { console.log("[sowesign] dry-run : rien écrit."); return; }
 
   const userId = (process.env.HUB_USER_ID || "").trim();

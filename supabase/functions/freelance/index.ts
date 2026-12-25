@@ -3,7 +3,7 @@
 //
 //   POST { action: "add", date, min, note }  → ajoute une séance   (connecté, propriétaire seulement)
 //   POST { action: "del", date, min, note }  → retire une séance   (idem)
-//   POST { action: "remind" }                → notif si ≥ 3 jours non validés (appelé par pg_cron)
+//   POST { action: "remind" }                → notif si ≥ 3 jours non validés (pg_cron, secret partagé)
 //
 // Secrets : GITHUB_TOKEN (jeton fin, dépôt suivi-heures, Contents: read & write),
 //           FREELANCE_EMAIL (ton e-mail de connexion au Hub), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY.
@@ -63,6 +63,14 @@ async function editFile(change: (t: string) => string, message: string) {
 }
 
 // ---------- Rappel ----------
+// Même secret partagé que la synchro bancaire (créé par bank.sql).
+async function isCron(req: Request) {
+  const given = req.headers.get("x-cron-secret");
+  if (!given) return false;
+  const { data, error } = await createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY")).rpc("bank_cron_secret");
+  if (error) throw new Error("secret du cron illisible");
+  return !!data && given === data;
+}
 async function remind() {
   const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
   const { data: users } = await sb.auth.admin.listUsers({ perPage: 200 });
@@ -106,7 +114,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { /* vide */ }
 
   try {
-    if (body.action === "remind") return await remind();
+    if (body.action === "remind") return await isCron(req) ? await remind() : json({ error: "non autorisé" }, 403);
 
     // Écriture : uniquement le propriétaire, connecté au Hub.
     const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");

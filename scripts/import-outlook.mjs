@@ -13,6 +13,7 @@
 // Sans SUPABASE_SERVICE_KEY (ou avec DRY_RUN=1) : parse et affiche un résumé, n'écrit rien.
 
 import { parseEvents } from "./ics.mjs";
+import { request } from "./net.mjs";
 import { planSync, inFilter } from "./sync-plan.mjs";
 
 const SOURCES = [
@@ -44,9 +45,9 @@ function slug(s) {
 const isCanceled = (title) => /^\s*(annul[ée]e?s?\s*:|cancell?ed\s*:)/i.test(title || "");
 
 async function fetchICS(url) {
-  const res = await fetch(url, { headers: { "User-Agent": "hub-planning-bot" } });
+  const res = await request(url, { headers: { "User-Agent": "hub-planning-bot" } });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const text = await res.text();
+  const { text } = res;
   // Page d'erreur / de connexion servie en 200 : ce n'est pas un calendrier, on n'y touche pas.
   if (!/BEGIN:VCALENDAR/.test(text)) throw new Error("réponse sans BEGIN:VCALENDAR (pas un flux ICS)");
   return text;
@@ -54,7 +55,7 @@ async function fetchICS(url) {
 
 // --- API Supabase (REST + admin), uniquement hors dry-run ---
 async function supa(path, opts = {}) {
-  const res = await fetch(`${SUPA_URL}${path}`, {
+  const res = await request(`${SUPA_URL}${path}`, {
     ...opts,
     headers: {
       apikey: SERVICE_KEY,
@@ -63,9 +64,8 @@ async function supa(path, opts = {}) {
       ...(opts.headers || {}),
     },
   });
-  if (!res.ok) throw new Error(`Supabase ${path} -> HTTP ${res.status} : ${await res.text()}`);
-  const t = await res.text();
-  return t ? JSON.parse(t) : null;
+  if (!res.ok) throw new Error(`Supabase ${path} -> HTTP ${res.status}`);
+  return res.text ? JSON.parse(res.text) : null;
 }
 
 // Compte propriétaire : fixé explicitement. Ne jamais « deviner » (ex. premier utilisateur),
@@ -123,7 +123,8 @@ async function run() {
       }));
 
     console.log(`[${src.name}] ${rows.length} réunions dans la fenêtre.`);
-    if (rows.length) {
+    // Titres seulement en local : les journaux GitHub de ce dépôt sont publics.
+    if (rows.length && !process.env.GITHUB_ACTIONS) {
       const sample = rows.slice(0, 3).map((r) => {
         const d = new Date(r.start_at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" });
         return `   • ${d} — ${r.title}`;

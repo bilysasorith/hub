@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseEvents } from "./ics.mjs";
+import { request } from "./net.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT = join(__dirname, "..", "planning.json");
@@ -19,12 +20,12 @@ if (!URL) {
 }
 
 // --- Récupération ---
-const res = await fetch(URL, { headers: { "User-Agent": "hub-planning-bot" } });
+const res = await request(URL, { headers: { "User-Agent": "hub-planning-bot" } });
 if (!res.ok) {
   console.error(`Échec du fetch ICS : HTTP ${res.status}`);
   process.exit(1);
 }
-const raw = await res.text();
+const raw = res.text;
 
 // Extrait les champs structurés de la DESCRIPTION myefrei.
 function parseDescription(desc) {

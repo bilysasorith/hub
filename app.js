@@ -2637,23 +2637,23 @@ async function refreshPersonal() {
     _store.sb.from("session_progress").select("event_uid"),
     _store.sb.from("freelance_days").select("day"),
   ]);
-  _store.custom = c.error ? [] : (c.data || []).filter((x) => !_customLeaving.has(String(x.id)));
-  _store.hidden = o.error ? new Set() : new Set((o.data || []).filter((r) => r.hidden).map((r) => r.event_uid));
-  _store.teams = t.error ? [] : (t.data || []);
-  _store.skips = s.error ? new Set() : new Set((s.data || []).map((r) => String(r.day).slice(0, 10)));
-  _store.seenAt = (p && !p.error && p.data) ? p.data.seen_at : null;
-  _store.goals = g.error ? [] : (g.data || []);
-  _store.reminders = r.error ? new Set() : new Set((r.data || []).map((x) => x.event_key));
-  _store.examFlags = x.error ? new Map() : new Map((x.data || []).map((e) => [e.event_uid, !!e.is_exam]));
-  _store.cheats = ch.error ? [] : (ch.data || []).filter((r) => !_cheatLeaving.has(String(r.id))).map((r) => ({ ...r, day: String(r.day).slice(0, 10) }));
-  // Table absente (SQL attendance.sql pas encore lancé) : on garde simplement une Map vide.
-  _store.attendance = at.error ? new Map() : new Map((at.data || []).map((a) => [new Date(a.start_at).toISOString(), a.status]));
-  // Table absente (bookings.sql pas lancé) : aucune demande.
-  _store.bookings = bk.error ? [] : (bk.data || []);
-  // Table absente (session-progress.sql pas lancé) : rien de coché.
-  _store.progress = sp.error ? new Set() : new Set((sp.data || []).map((r) => r.event_uid));
-  // Table absente (freelance.sql pas lancé) : aucun jour validé « 0h ».
-  _store.flZero = fz.error ? new Set() : new Set((fz.data || []).map((r) => String(r.day).slice(0, 10)));
+  // Lecture ratée (réseau coupé, table pas encore créée) : on garde ce qu'on avait, sinon l'écran
+  // se viderait et la copie hors ligne serait écrasée.
+  const day = (v) => String(v).slice(0, 10);
+  const keep = (res, key, map) => { if (!res.error) _store[key] = map(res.data || []); };
+  keep(c, "custom", (d) => d.filter((x) => !_customLeaving.has(String(x.id))));
+  keep(o, "hidden", (d) => new Set(d.filter((r) => r.hidden).map((r) => r.event_uid)));
+  keep(t, "teams", (d) => d);
+  keep(s, "skips", (d) => new Set(d.map((r) => day(r.day))));
+  if (!p.error) _store.seenAt = p.data?.seen_at || null;
+  keep(g, "goals", (d) => d);
+  keep(r, "reminders", (d) => new Set(d.map((x) => x.event_key)));
+  keep(x, "examFlags", (d) => new Map(d.map((e) => [e.event_uid, !!e.is_exam])));
+  keep(ch, "cheats", (d) => d.filter((r) => !_cheatLeaving.has(String(r.id))).map((r) => ({ ...r, day: day(r.day) })));
+  keep(at, "attendance", (d) => new Map(d.map((a) => [new Date(a.start_at).toISOString(), a.status])));
+  keep(bk, "bookings", (d) => d);
+  keep(sp, "progress", (d) => new Set(d.map((r) => r.event_uid)));
+  keep(fz, "flZero", (d) => new Set(d.map((r) => day(r.day))));
   savePersonal();
   updateBell();
   subscribeRealtime();
