@@ -9,6 +9,7 @@ import { freelanceTax, hasAcre } from "./lib/freelance-tax.js";
 import { isWatched, lowBalance, lowText } from "./lib/low-balance.js";
 import { classify, ownNames, dropCardCopies, monthSummary, spentByDay, spentBetween, fmtMoney, consentWarning, toggleMark, labelKey, savingsBalance, parseMoney, monthlyTotals, debtKey, isDebtPayment, debtStatus } from "./lib/finance.js";
 import { spendByCategory } from "./lib/categories.js";
+import { placementStatus, placementDebits, undebited, debitsSince } from "./lib/placements.js";
 
 const SUPABASE_VERSION = "2.47.10";
 const cfg = window.HUB_CONFIG || {};
@@ -3968,7 +3969,7 @@ async function catchUpCourse(title) {
 // ---------- Finances ----------
 // Données bancaires : gardées en mémoire seulement (ni localStorage, ni service worker), et
 // effacées à la déconnexion. Chaque période affichée (mois ou semaine) est chargée à la demande.
-const blankFinance = () => ({ uid: null, accounts: [], connections: [], marks: [], savings: [], debts: [], rules: [], recent: [], own: new Set(), tax: null, taxMonths: [], transfers: [], rev: 0, ranges: new Map() });
+const blankFinance = () => ({ uid: null, accounts: [], connections: [], marks: [], savings: [], debts: [], placements: [], flows: [], rules: [], recent: [], own: new Set(), tax: null, taxMonths: [], transfers: [], rev: 0, ranges: new Map() });
 let _fin = blankFinance();
 let _finMonth = 0;       // 0 = mois en cours, -1 = mois précédent…
 let _finBusy = false;    // synchro manuelle en cours
@@ -4012,10 +4013,12 @@ async function loadFinance(fin, r, from, to) {
     const readSavings = async () => {
       const savings = await get(store.sb.from("bank_savings").select("id,name,balance_cents,balance_on").order("created_at").order("id"));
       const debts = await get(store.sb.from("bank_debts").select("id,name,match_key,total_cents,left_cents,left_on").order("created_at").order("id"));
-      const since = [...savings.map((x) => x.balance_on), ...debts.map((x) => x.left_on)].sort()[0];
-      return [savings, debts, since ? await readTxs((q) => q.gt("day", since).eq("currency", "EUR")) : []];
+      const placements = await get(store.sb.from("bank_placements").select("id,name,bank,blocked_years,early_on,funds").order("created_at").order("id"));
+      const flows = await get(store.sb.from("bank_placement_flows").select("id,placement_id,kind,day,gross_cents,levy_cents,net_cents,split,debited").order("day").order("id"));
+      const since = [...savings.map((x) => x.balance_on), ...debts.map((x) => x.left_on), debitsSince(flows)].filter(Boolean).sort()[0];
+      return [savings, debts, placements, flows, since ? await readTxs((q) => q.gt("day", since).eq("currency", "EUR")) : []];
     };
-    const [accounts, connections, marks, rules, [savings, debts, recent], [tax], taxMonths, transfers, txs] = await Promise.all([
+    const [accounts, connections, marks, rules, [savings, debts, placements, flows, recent], [tax], taxMonths, transfers, txs] = await Promise.all([
       get(store.sb.from("bank_accounts").select("id,session_id,bank,name,iban_last4,currency,balance_cents,last_sync_at,last_error").order("bank").order("name")),
       get(store.sb.from("bank_connections").select("session_id,valid_until")),
       get(store.sb.from("bank_tx_marks").select("account_id,tx_key,counted,savings_id")),
@@ -4028,7 +4031,7 @@ async function loadFinance(fin, r, from, to) {
     ]);
     if (fin !== _fin) return; // déconnexion ou autre compte entre-temps : on jette
     Object.assign(fin, { accounts, connections, recent, transfers, own: ownNames(transfers) });
-    if (fin.rev === rev) Object.assign(fin, { marks, rules, savings, debts, tax: tax || null, taxMonths }); // un choix fait entre-temps l'emporte sur la lecture
+    if (fin.rev === rev) Object.assign(fin, { marks, rules, savings, debts, placements, flows, tax: tax || null, taxMonths }); // un choix fait entre-temps l'emporte sur la lecture
     Object.assign(r, { state: "ok", txs });
   } catch (e) {
     if (fin !== _fin) return;
@@ -4040,9 +4043,17 @@ async function loadFinance(fin, r, from, to) {
 function staleFinance() {
   for (const r of _fin.ranges.values()) { r.stale = true; if (r.state === "error") r.state = "loading"; }
 }
+// Choix faits à la main, plus les débits de versements vers une épargne bloquée : ce ne sont pas des dépenses.
+const finDebits = () => placementDebits(_fin.flows, _fin.recent, _fin.marks);
+const finMarks = () => [...[...finDebits().values()].map((t) => ({ account_id: t.account_id, tx_key: t.tx_key, counted: false, savings_id: null })), ..._fin.marks];
+// Nom du placement que cette opération a alimenté, sinon "".
+function finPlacedIn(t) {
+  const hit = [...finDebits()].find(([, d]) => sameOp(t)(d));
+  return hit ? _fin.placements.find((p) => p.id === _fin.flows.find((f) => f.id === hit[0]).placement_id)?.name || "" : "";
+}
 // Applique un choix à l'écran, l'enregistre, et revient en arrière si l'enregistrement échoue.
 async function finWrite(change, save) {
-  const fin = _fin, before = { marks: fin.marks, rules: fin.rules, savings: fin.savings, debts: fin.debts, tax: fin.tax, taxMonths: fin.taxMonths };
+  const fin = _fin, before = { marks: fin.marks, rules: fin.rules, savings: fin.savings, debts: fin.debts, placements: fin.placements, flows: fin.flows, tax: fin.tax, taxMonths: fin.taxMonths };
   fin.rev++;
   Object.assign(fin, change); rerender();
   let error;
@@ -4112,7 +4123,7 @@ function openCategory(c, monthName, range) {
 // Graphique « argent possédé en fin de mois ». Toucher une barre ouvre le mois.
 function finChart(r, total, month, today) {
   if (r?.state !== "ok") return `<p class="fin-cap">${r?.state === "error" ? "Historique indisponible." : "Calcul de l'historique…"}</p>`;
-  const pts = monthlyTotals(total, _fin.accounts, classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys), today);
+  const pts = monthlyTotals(total, _fin.accounts, classify(r.txs, finMarks(), _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys), today);
   if (pts.length < 2) return `<p class="fin-cap">Le graphique par mois apparaîtra dès qu'il y aura assez d'historique.</p>`;
   const hi = Math.max(0, ...pts.map((p) => p.cents)), lo = Math.min(0, ...pts.map((p) => p.cents)), span = hi - lo || 1;
   const pct = (n) => (n / span * 100).toFixed(2) + "%";
@@ -4126,8 +4137,8 @@ function finChart(r, total, month, today) {
       <span class="m">${cap(fmtMonShort(q.month + "-01")).replace(/\.$/, "").replace(/^(.)(.*)$/, "$1<span>$2</span>")}</span></button>`;
   }).join("");
   return `<div class="fin-chart"><p class="fin-read" role="status">${read}</p>
-    <div class="fin-cols" role="group" aria-label="Argent possédé à la fin de chaque mois" style="--zero:${pct(-lo)}">${bars}</div>
-    <p class="fin-cap">Argent à la fin de chaque mois, recalculé depuis tes opérations.</p></div>`;
+    <div class="fin-cols" role="group" aria-label="Argent disponible à la fin de chaque mois" style="--zero:${pct(-lo)}">${bars}</div>
+    <p class="fin-cap">Argent disponible à la fin de chaque mois, recalculé depuis tes opérations.</p></div>`;
 }
 
 function renderFinance() {
@@ -4159,7 +4170,7 @@ function renderFinance() {
   }
 
   const month = from.slice(0, 7);
-  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
+  const all = classify(r.txs, finMarks(), _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
   const list = all.filter((t) => t.day.startsWith(month));
   const { EUR, ...others } = monthSummary(all, month);
   const sum = EUR || { in: 0, out: 0, net: 0 };
@@ -4197,12 +4208,15 @@ function renderFinance() {
 
   const byDay = new Map();
   list.forEach((t) => { if (!byDay.has(t.day)) byDay.set(t.day, []); byDay.get(t.day).push(t); });
-  const recent = classify(_fin.recent, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
+  const recent = classify(_fin.recent, finMarks(), _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
   const saved = _fin.savings.map((s) => ({ s, cents: savingsBalance(s, recent) }));
   // Total du moment (pas du mois affiché) : comptes en euros + épargne.
   const inAccounts = _fin.accounts.filter((a) => (a.currency || "EUR") === "EUR").reduce((n, a) => n + (a.balance_cents ?? 0), 0);
   const inSavings = saved.reduce((n, x) => n + x.cents, 0);
   const today = dayKey(now());
+  // Épargne bloquée : hors de l'argent disponible, comptée seulement dans le patrimoine.
+  const placed = _fin.placements.map((p) => ({ p, s: placementStatus(p, _fin.flows, today) }));
+  const inPlaced = placed.reduce((n, x) => n + x.s.value, 0), leaving = undebited(_fin.flows, finDebits(), today);
   const [ty, tm] = today.split("-").map(Number);
   const past = finRange(new Date(Date.UTC(ty, tm - 12, 1)).toISOString().slice(0, 10), today); // 12 mois
   const chart = finChart(past, inAccounts + inSavings, month, today);
@@ -4214,8 +4228,9 @@ function renderFinance() {
   };
   const cats = spendByCategory(all, month, _fin.debts);
   const savingsRow = ({ s, cents }) => `<button type="button" class="fin-row" data-sav="${s.id}"><span class="t">${esc(s.name)}</span><span class="a">${fmtMoney(cents)}</span></button>`;
+  const placedRow = ({ p, s }) => `<button type="button" class="fin-row" data-place="${p.id}"><span class="t">${esc(p.name)}${p.bank ? ` · ${esc(p.bank)}` : ""}<small>Versé ${fmtMoney(s.paid)} · abondement ${fmtMoney(s.bonus)} · ${s.gain === null ? "gains à relever" : `gains ${s.gain > 0 ? "+" : ""}${fmtMoney(s.gain)}`}</small>${s.waiting.map((f) => `<small>En attente : ${fmtMoney(f.net_cents)} le ${finDate(f.day)}</small>`).join("")}</span><span class="a">${fmtMoney(s.value)}</span></button>`;
   const bankOf = new Map(_fin.accounts.map((a) => [a.id, a.bank]));
-  const tags = (t) => [bankOf.has(t.account_id) ? esc(finBank(bankOf.get(t.account_id)).name) : "", t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : t.income ? "freelance" : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
+  const tags = (t) => [bankOf.has(t.account_id) ? esc(finBank(bankOf.get(t.account_id)).name) : "", t.savings_id ? `${t.amount_cents < 0 ? "→" : "←"} ${esc(finSavingsName(t.savings_id))}` : finPlacedIn(t) ? `→ ${esc(finPlacedIn(t))}` : t.income ? "freelance" : t.internal ? "virement interne" : !t.counted ? "non compté" : "", t.pending ? "en attente" : ""].filter(Boolean).join(" · ");
   const opRow = (t) => `<button type="button" class="fin-row${t.counted ? "" : " is-off"}" data-op="${all.indexOf(t)}">
     ${bankOf.has(t.account_id) ? finBadge(bankOf.get(t.account_id)) : ""}<span class="t">${esc(t.label)}${tags(t) ? `<small>${tags(t)}</small>` : ""}</span>
     <span class="a${t.counted && t.amount_cents > 0 ? " is-in" : ""}">${finSigned(t)}</span></button>`;
@@ -4223,8 +4238,10 @@ function renderFinance() {
   viewEl.innerHTML = `
     ${lowHtml}
     <section class="card fin-total" aria-label="Argent total">
-      <span class="k">Total aujourd'hui</span><strong class="v">${fmtMoney(inAccounts + inSavings)}</strong>
+      <span class="k">${placed.length ? "Disponible aujourd'hui" : "Total aujourd'hui"}</span><strong class="v">${fmtMoney(inAccounts + inSavings)}</strong>
       ${saved.length ? `<span class="d">Comptes <b>${fmtMoney(inAccounts)}</b></span><span class="d">Épargne <b>${fmtMoney(inSavings)}</b></span>` : ""}
+      ${placed.length ? `<span class="d">Bloqué <b>${fmtMoney(inPlaced)}</b></span><span class="d">Patrimoine <b>${fmtMoney(inAccounts + inSavings + inPlaced - leaving)}</b></span>
+      ${leaving ? `<p class="fin-cap">Versement de ${fmtMoney(leaving)} pas encore vu sur tes comptes : il n'est compté qu'une fois dans le patrimoine.</p>` : ""}` : ""}
       ${chart}
     </section>
     <div class="wk-seg"><button class="wk-seg-ic" data-fin-m="-1" aria-label="Mois précédent">${chev(-1)}</button>
@@ -4244,6 +4261,8 @@ function renderFinance() {
     <p class="section-label">Épargne${saved.length ? ` · ${fmtMoney(inSavings)}` : ""}</p>
     <section class="card fin-list">${saved.map(savingsRow).join("") || `<p class="fin-hint">Les banques ne transmettent pas les livrets. Ajoute-les ici pour suivre ton épargne.</p>`}</section>
     <div class="fin-actions"><button class="btn is-ghost" type="button" id="sav-add">${ico("i-plus", "")}Ajouter un livret</button></div>
+    ${placed.length ? `<p class="section-label">Épargne bloquée · ${fmtMoney(inPlaced)}</p>
+    <section class="card fin-list">${placed.map(placedRow).join("")}</section>` : ""}
     ${taxHtml(taxState())}
     <p class="section-label">Reste à rembourser</p>
     ${_fin.debts.length ? `<section class="card fin-list">${_fin.debts.map(debtRow).join("")}</section>` : ""}
@@ -4278,6 +4297,7 @@ function renderFinance() {
     const x = saved.find((x) => x.s.id === b.dataset.sav);
     openSavings(x.s, x.cents);
   }));
+  viewEl.querySelectorAll("[data-place]").forEach((b) => b.addEventListener("click", () => openPlacement(_fin.placements.find((p) => p.id === b.dataset.place))));
   viewEl.querySelector("#fin-sync").addEventListener("click", syncBanks);
   viewEl.querySelectorAll("[data-bank]").forEach((b) => b.addEventListener("click", () => startBank(b.dataset.bank, b)));
   viewEl.querySelectorAll("[data-op]").forEach((b) => b.addEventListener("click", () => openOperation(r, all[+b.dataset.op])));
@@ -4305,7 +4325,9 @@ function openOperation(range, t) {
   const debt = _fin.debts.find((d) => isDebtPayment(t, d));
   const incKey = labelKey(t.label), isInc = !!_fin.tax?.income_keys.includes(incKey), canIncome = !!_fin.tax && !out && t.currency === "EUR" && incKey.length > 2;
   const byRule = linked && !_fin.marks.some(sameOp(t));
-  const why = linked ? `Virement ${out ? "vers" : "depuis"} « ${esc(linked)} »${byRule ? ", reconnu tout seul" : ""} : il n'entre pas dans les totaux.`
+  const place = finPlacedIn(t);
+  const why = place && !t.counted ? `Versement vers « ${esc(place)} », reconnu tout seul : c'est de l'épargne, pas une dépense.`
+    : linked ? `Virement ${out ? "vers" : "depuis"} « ${esc(linked)} »${byRule ? ", reconnu tout seul" : ""} : il n'entre pas dans les totaux.`
     : t.internal ? "Reconnu comme un virement entre tes comptes : il n'entre pas dans les totaux."
     : t.income ? "Reconnu comme du chiffre d'affaires freelance : il compte dans tes entrées."
     : t.counted ? `Cette opération compte dans tes ${out ? "sorties" : "entrées"}.` : "Tu as choisi de ne pas compter cette opération.";
@@ -4333,7 +4355,7 @@ function openOperation(range, t) {
   });
   ov.querySelector("#op-debt")?.addEventListener("click", () => openDebt(null, { key: debtKey(t.label) }));
   ov.querySelector("#op-toggle").addEventListener("click", () => {
-    const counted = toggleMark(range.txs, _fin.marks, t, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
+    const counted = place && !t.counted ? true : toggleMark(range.txs, _fin.marks, t, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
     closeSheet("silent"); sfx("toggle");
     if (counted !== null) saveMark({ account_id: t.account_id, tx_key: t.tx_key, counted, savings_id: null });
     else finWrite({ marks: _fin.marks.filter((m) => !sameOp(t)(m)) },
@@ -4406,7 +4428,7 @@ function openDebt(d, { left = 0, key = "" } = {}) {
 // ---------- Freelance : chiffre d'affaires, URSSAF, impôt à prévoir ----------
 function taxState() {
   if (!_fin.tax) return null;
-  const ops = classify(_fin.transfers, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax.income_keys);
+  const ops = classify(_fin.transfers, finMarks(), _fin.rules, _fin.savings, _fin.own, _fin.tax.income_keys);
   return freelanceTax({ settings: _fin.tax, rows: _fin.taxMonths, incomes: ops.filter((t) => t.income && t.counted), urssaf: _fin.transfers.filter((t) => /urssaf/i.test(t.label)) }, dayKey(now()));
 }
 const taxDay = (day) => fmtRange.format(new Date(day + "T12:00:00Z")).replace(/\.$/, "");
@@ -4464,6 +4486,48 @@ function openTaxMonth(m) {
     const row = { month: m.month, revenue_cents, done: done.getAttribute("aria-pressed") === "true" };
     closeSheet("silent"); sfx("check");
     finWrite({ taxMonths: _fin.taxMonths.filter((x) => x.month !== m.month).concat(row) }, (sb) => sb.from("freelance_months").upsert(row));
+  });
+}
+
+const finDate = (day) => fmtDayLabel.format(new Date(day + "T12:00:00Z")) + " " + day.slice(0, 4);
+// Fiche d'une épargne bloquée : d'où vient l'argent, et relevé de la valeur de chaque fonds.
+function openPlacement(p) {
+  const today = dayKey(now()), s = placementStatus(p, _fin.flows, today), debits = finDebits();
+  const row = (t, a, small = "") => `<div class="fin-row"><span class="t">${t}${small ? `<small>${small}</small>` : ""}</span><span class="a">${a}</span></div>`;
+  const signed = (c) => (c > 0 ? "+" : "") + fmtMoney(c);
+  const missing = _fin.flows.filter((f) => f.placement_id === p.id && undebited([f], debits, today));
+  const ov = openSheet(`<h2 class="sheet-h">${esc(p.name)}${p.bank ? ` · ${esc(p.bank)}` : ""}</h2>
+    <p class="sheet-sub">${[p.blocked_years && `Bloqué ${p.blocked_years} ans`, p.early_on && `déblocage anticipé possible le ${finDate(p.early_on)}`].filter(Boolean).join(" · ")}</p>
+    <p class="fin-big">${fmtMoney(s.value)}</p>
+    ${row("Ce que j'ai versé", fmtMoney(s.paid))}${row("Abondement employeur net", fmtMoney(s.bonus))}${row("Gains ou pertes des fonds", s.gain === null ? "à relever" : signed(s.gain))}
+    ${s.waiting.map((f) => row(f.kind === "abondement" ? "Abondement en attente" : "Versement en attente", fmtMoney(f.net_cents), `Prévu le ${finDate(f.day)}${f.levy_cents ? ` · ${fmtMoney(f.gross_cents)} brut, ${fmtMoney(f.levy_cents)} de prélèvements` : ""}`)).join("")}
+    ${missing.map((f) => `<div class="fin-pick"><button type="button" data-debited="${f.id}">Mon versement de ${fmtMoney(f.gross_cents)} est déjà débité</button></div>`).join("")}
+    <form id="pl-form" class="sheet-form" novalidate>
+      <p class="fin-pick-h">Valeur actuelle de chaque fonds (€)</p>
+      ${s.funds.map((x, i) => `<label>${esc(x.name)}${x.risk ? ` · risque ${x.risk}/7` : ""}<input data-fund="${i}" inputmode="decimal" autocomplete="off" placeholder="${(x.put / 100).toFixed(2).replace(".", ",")}" value="${x.gain === null ? "" : (x.value / 100).toFixed(2).replace(".", ",")}"><small>Investi ${fmtMoney(x.put)}${x.gain === null ? "" : ` · ${signed(x.gain)}, relevé le ${finDate(x.value_on)}`}</small></label>`).join("")}
+      <div class="sheet-actions"><button class="btn is-ghost" type="button" id="pl-close">Fermer</button><button class="btn" type="submit">Enregistrer</button></div>
+    </form>`);
+  ov.querySelector("#pl-close").addEventListener("click", closeSheet);
+  ov.querySelectorAll("[data-debited]").forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.debited;
+    closeSheet("silent"); sfx("check");
+    finWrite({ flows: _fin.flows.map((f) => f.id === id ? { ...f, debited: true } : f) },
+      (sb) => sb.from("bank_placement_flows").update({ debited: true }).eq("id", id));
+  }));
+  const inputs = [...ov.querySelectorAll("[data-fund]")];
+  inputs.forEach((i) => i.addEventListener("input", () => i.removeAttribute("aria-invalid")));
+  ov.querySelector("#pl-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const changed = inputs.filter((i) => i.value !== i.defaultValue);
+    changed.forEach((i) => { if (parseMoney(i.value) === null) i.setAttribute("aria-invalid", "true"); });
+    const bad = ov.querySelector('[aria-invalid="true"]');
+    if (bad) { bad.focus(); return; }
+    closeSheet("silent");
+    if (!changed.length) return;
+    sfx("check");
+    const funds = p.funds.map((x, i) => changed.includes(inputs[i]) ? { ...x, value_cents: parseMoney(inputs[i].value), value_on: today } : x);
+    finWrite({ placements: _fin.placements.map((x) => x.id === p.id ? { ...x, funds } : x) },
+      (sb) => sb.from("bank_placements").update({ funds }).eq("id", p.id));
   });
 }
 
@@ -4567,7 +4631,7 @@ function weekSpend(days) {
   if (!_store?.session || days[0].key > dayKey(now())) return null;
   const r = finRange(days[0].key, days[6].key);
   if (r?.state !== "ok" || !_fin.accounts.length) return null;
-  const all = classify(r.txs, _fin.marks, _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
+  const all = classify(r.txs, finMarks(), _fin.rules, _fin.savings, _fin.own, _fin.tax?.income_keys);
   return { total: spentBetween(all, days[0].key, days[6].key), byDay: spentByDay(all) };
 }
 const weekSpent = (days, spend) => spend
